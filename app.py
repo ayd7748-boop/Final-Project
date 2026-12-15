@@ -446,7 +446,7 @@ def register():
         else:
             user = store().add("users", {
                 "username": username,
-                "password_hash": generate_password_hash(password),
+                "password_hash": generate_password_hash(password, method="pbkdf2:sha256"),
                 "created_at": now_iso(),
             })
             was_admin = session.get("admin_ok")
