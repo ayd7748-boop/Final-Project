@@ -10,19 +10,18 @@
   </div>
 </header>
 
-{% set team = [
-  ('ر', 'رواف', 'Project Leader & Python Developer', ['قيادة الفريق وتوزيع المهام', 'برمجة الوظائف الأساسية بـ Python', 'الإشراف على جودة المشروع', 'تجهيز العرض النهائي']),
-  ('م', 'محمد', 'Frontend Developer', ['تصميم واجهة الموقع', 'بناء لوحة التحكم وصفحات التصنيفات والمهام', 'HTML وCSS وJavaScript', 'تحسين تجربة المستخدم']),
-  ('ع', 'عايض', 'Backend & Data Developer', ['تطوير Flask', 'إدارة ملفات CSV وقاعدة البيانات', 'حفظ واسترجاع البيانات', 'ربط الواجهة بالوظائف والاختبارات']),
-] %}
 
 <ul class="team">
-  {% for initial, name, role, items in team %}
+  {% for m in team %}
     <li class="member">
-      <span class="member-avatar" aria-hidden="true">{{ initial }}</span>
-      <h2>{{ name }}</h2>
-      <p class="member-role">{{ role }}</p>
-      <ul class="ticks">{% for item in items %}<li>{{ item }}</li>{% endfor %}</ul>
+      {% if m.photo %}
+        <img class="member-photo" src="{{ url_for('static', filename=m.photo) }}" alt="صورة {{ m.name }}" width="96" height="96" loading="lazy">
+      {% else %}
+        <span class="member-avatar" aria-hidden="true">{{ m.name[:1] }}</span>
+      {% endif %}
+      <h2>{{ m.name }}</h2>
+      <p class="member-role">{{ m.role }}</p>
+      <ul class="ticks">{% for item in m["items"] %}<li>{{ item }}</li>{% endfor %}</ul>
     </li>
   {% endfor %}
 </ul>

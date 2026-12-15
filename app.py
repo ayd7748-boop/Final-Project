@@ -564,9 +564,29 @@ def guide():
     return render_template("guide.html")
 
 
+TEAM = [
+    {"slug": "rawaf", "name": "رواف عسيري", "role": "Project Leader & Python Developer",
+     "items": ["قيادة الفريق وتوزيع المهام", "برمجة الوظائف الأساسية بـ Python", "الإشراف على جودة المشروع", "تجهيز العرض النهائي"]},
+    {"slug": "mohammed", "name": "محمد الشهراني", "role": "Frontend Developer",
+     "items": ["تصميم واجهة الموقع", "بناء لوحة التحكم وصفحات التصنيفات والمهام", "HTML وCSS وJavaScript", "تحسين تجربة المستخدم"]},
+    {"slug": "ayed", "name": "عائض القحطاني", "role": "Backend & Data Developer",
+     "items": ["تطوير Flask", "إدارة ملفات CSV وقاعدة البيانات", "حفظ واسترجاع البيانات", "ربط الواجهة بالوظائف والاختبارات"]},
+]
+
+
+def team_photo(slug):
+    """مسار صورة العضو داخل static إذا وُجدت (jpg أو png أو webp)، وإلا None."""
+    folder = os.path.join(app.static_folder, "img", "team")
+    for ext in ("jpg", "jpeg", "png", "webp"):
+        if os.path.exists(os.path.join(folder, f"{slug}.{ext}")):
+            return f"img/team/{slug}.{ext}"
+    return None
+
+
 @app.get("/developers")
 def developers():
-    return render_template("developers.html")
+    team = [{**member, "photo": team_photo(member["slug"])} for member in TEAM]
+    return render_template("developers.html", team=team)
 
 
 @app.route("/contact", methods=["GET", "POST"])

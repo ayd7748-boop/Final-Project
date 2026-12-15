@@ -654,6 +654,10 @@ textarea:hover { border-color: #b9c3d3; }
   width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center;
   background: var(--ink); color: var(--mark); font-size: 1.5rem; font-weight: 600; margin-bottom: 6px;
 }
+.member-photo {
+  width: 96px; height: 96px; border-radius: 22px; object-fit: cover; margin-bottom: 6px;
+  border: 3px solid var(--surface); box-shadow: 0 0 0 2px var(--flow);
+}
 .member-role { color: var(--flow-dk); font-weight: 500; direction: ltr; text-align: end; font-size: .92rem; margin-bottom: 8px; }
 .member .ticks { font-size: .93rem; color: var(--muted); }
 .stack { display: flex; flex-wrap: wrap; gap: 8px; }
