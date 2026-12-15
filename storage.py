@@ -23,6 +23,7 @@ TABLES = {
     },
     "logs": {"id": int, "user_id": int, "username": str, "action": str, "detail": str, "created_at": str},
     "messages": {"id": int, "user_id": int, "username": str, "name": str, "body": str, "created_at": str},
+    "settings": {"id": int, "key": str, "value": str},
 }
 
 

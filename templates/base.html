@@ -45,6 +45,9 @@
           <a href="{{ url_for('register') }}" {% if ep == 'register' %}class="active" aria-current="page"{% endif %}>إنشاء حساب</a>
           <a href="{{ url_for('guide') }}" {% if ep == 'guide' %}class="active" aria-current="page"{% endif %}>دليل الاستخدام</a>
         {% endif %}
+        {% if session.is_admin %}
+          <a href="{{ url_for('admin') }}" class="nav-admin{{ ' active' if ep == 'admin' }}" {% if ep == 'admin' %}aria-current="page"{% endif %}>لوحة المشرف</a>
+        {% endif %}
       </nav>
 
       {% if g.user %}

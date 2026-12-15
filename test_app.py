@@ -83,6 +83,18 @@ def test_days():
     assert studyflow.time_label(datetime(2026, 1, 1, 15, 30)) == "3:30 م"
 
 
+def test_admin_token():
+    assert studyflow.admin_token_ok("test-admin-token-1234567890")
+    assert not studyflow.admin_token_ok("wrong")
+    assert not studyflow.admin_token_ok("")
+    saved = os.environ.pop("ADMIN_TOKEN")
+    try:  # بدون ADMIN_TOKEN: نقارن ببصمة الرابط المحفوظة في الكود
+        assert not studyflow.admin_token_ok("test-admin-token-1234567890")
+        assert not studyflow.admin_token_ok("x" * 32)
+    finally:
+        os.environ["ADMIN_TOKEN"] = saved
+
+
 def test_csv_store():
     store = CSVStore(tempfile.mkdtemp())
     row = store.add("tasks", {"user_id": 1, "title": "اختبار", "done": True})
@@ -153,10 +165,20 @@ def test_full_flow():
     assert post(c2, f"/tasks/{tasks[0]['id']}/delete").status_code == 404
 
     # الصفحة السرية
+    assert c.get("/admin").status_code == 404                       # بدون رابط
     assert c.get("/admin/wrong-token-1234567890").status_code == 404
     page = c.get("/admin/test-admin-token-1234567890")
     assert page.status_code == 200 and "tester" in page.get_data(as_text=True)
-    assert c.get("/admin/test-admin-token-1234567890/logs.csv").status_code == 200
+    assert c.get("/admin").status_code == 200                       # المتصفح صار مشرفًا
+    assert c.get("/admin/logs.csv").status_code == 200
+    assert "لوحة المشرف" in c.get("/").get_data(as_text=True)       # رابط في القائمة
+    assert client_with_csrf().get("/admin").status_code == 404      # متصفح ثاني ما يدخل
+    post(c, "/logout")
+    post(c, "/login", username="tester", password="secret1")
+    assert c.get("/admin").status_code == 404                       # الخروج يلغي صلاحية المشرف
+    c.get("/admin/test-admin-token-1234567890")
+    post(c, "/login", username="tester", password="secret1")
+    assert c.get("/admin").status_code == 200                       # الدخول ما يلغيها
 
     post(c, "/contact", body="اقتراح: وضع ليلي")
     assert len(store.all("messages")) == 1
@@ -165,7 +187,7 @@ def test_full_flow():
 
 
 if __name__ == "__main__":
-    tests = [test_validators, test_cleaners, test_percent_and_sorting, test_days, test_csv_store, test_full_flow]
+    tests = [test_validators, test_cleaners, test_percent_and_sorting, test_days, test_admin_token, test_csv_store, test_full_flow]
     for test in tests:
         test()
         print("✓", test.__name__)

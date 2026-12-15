@@ -11,7 +11,7 @@
   </div>
   <div class="head-actions">
     <button class="btn btn-ghost" type="button" data-copy="#summary-text">نسخ ملخص للمشاركة</button>
-    <a class="btn btn-primary" href="{{ url_for('admin_logs_csv', token=token) }}">تنزيل السجل CSV</a>
+    <a class="btn btn-primary" href="{{ url_for('admin_logs_csv') }}">تنزيل السجل CSV</a>
   </div>
 </header>
 <textarea id="summary-text" class="visually-hidden" readonly aria-hidden="true" tabindex="-1">{{ summary_text }}</textarea>
@@ -59,7 +59,7 @@
         <tbody>
           {% for u in top_users %}
             <tr>
-              <td><a class="link" href="{{ url_for('admin', token=token, user=u.name) }}">{{ u.name }}</a></td>
+              <td><a class="link" href="{{ url_for('admin', user=u.name) }}">{{ u.name }}</a></td>
               <td>{{ u.events }}</td><td>{{ u.tasks }}</td><td>{{ u.done }}</td><td class="muted">{{ u.seen }}</td>
             </tr>
           {% endfor %}
@@ -75,7 +75,7 @@
   <div class="section-head">
     <h2 id="log-h" class="panel-title">كل السجلات <span class="muted">({{ total_rows }})</span></h2>
   </div>
-  <form class="toolbar" method="get" action="{{ url_for('admin', token=token) }}#log">
+  <form class="toolbar" method="get" action="{{ url_for('admin') }}#log">
     <div class="field">
       <label for="f-user">المستخدم</label>
       <select id="f-user" name="user" data-autosubmit>
@@ -91,7 +91,7 @@
       </select>
     </div>
     <noscript><button class="btn btn-ghost" type="submit">تطبيق</button></noscript>
-    {% if f_user or f_action %}<a class="link" href="{{ url_for('admin', token=token) }}#log">إلغاء الفلترة</a>{% endif %}
+    {% if f_user or f_action %}<a class="link" href="{{ url_for('admin') }}#log">إلغاء الفلترة</a>{% endif %}
   </form>
 
   {% if rows %}
@@ -113,7 +113,7 @@
     {% if total_rows > rows|length %}
       <p class="table-more">
         يظهر آخر {{ rows|length }} من {{ total_rows }} حدث.
-        {% if not show_all %}<a class="link" href="{{ url_for('admin', token=token, user=f_user or None, action=f_action or None, all=1) }}#log">عرض المزيد</a> أو{% endif %}
+        {% if not show_all %}<a class="link" href="{{ url_for('admin', user=f_user or None, action=f_action or None, all=1) }}#log">عرض المزيد</a> أو{% endif %}
         نزّل ملف CSV للسجل كاملًا.
       </p>
     {% endif %}

@@ -93,6 +93,8 @@ a { color: inherit; }
 }
 .nav a:hover { background: var(--paper); color: var(--ink); }
 .nav a.active { background: var(--ink); color: #fff; font-weight: 500; }
+.nav a.nav-admin { margin-top: 10px; border: 1px dashed var(--line); }
+.nav a.nav-admin.active { border-color: var(--ink); }
 
 /* الشريط العلوي (جوال فقط) */
 .topbar { display: none; }

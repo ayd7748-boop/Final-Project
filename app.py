@@ -70,14 +70,31 @@ ARABIC_MONTHS = [
 ]
 
 
+_store = None
+
+
+def store():
+    """قاعدة البيانات تُفتح مرة واحدة عند أول استخدام."""
+    global _store
+    if _store is None:
+        _store = open_store()
+    return _store
+
+
 def secret_key():
-    """مفتاح تشفير الجلسات. على Vercel ضعه في SECRET_KEY حتى لا يخرج المستخدمون كل شوي."""
+    """مفتاح تشفير الجلسات (يمنع أي أحد من تزوير تسجيل الدخول).
+
+    - إذا وُجد SECRET_KEY في الإعدادات نستخدمه.
+    - وإلا نولّد مفتاحًا عشوائيًا مرة واحدة ونحفظه مع البيانات (CSV أو قاعدة Neon).
+    """
     if os.environ.get("SECRET_KEY"):
         return os.environ["SECRET_KEY"]
-    url = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
-    if url:  # احتياط: مفتاح ثابت مشتق من رابط القاعدة السري
-        return hashlib.sha256(("studyflow:" + url).encode()).hexdigest()
-    return "dev-only-change-me"
+    saved = store().all("settings", key="secret_key")
+    if saved:
+        return saved[0]["value"]
+    value = secrets.token_hex(32)
+    store().add("settings", {"key": "secret_key", "value": value})
+    return value
 
 
 app = Flask(__name__)
@@ -88,15 +105,6 @@ app.config.update(
     PERMANENT_SESSION_LIFETIME=timedelta(days=30),
 )
 
-_store = None
-
-
-def store():
-    """قاعدة البيانات تُفتح مرة واحدة عند أول طلب."""
-    global _store
-    if _store is None:
-        _store = open_store()
-    return _store
 
 
 # ---------- دوال صغيرة قابلة للاختبار ----------
@@ -345,7 +353,10 @@ def register():
                 "password_hash": generate_password_hash(password),
                 "created_at": now_iso(),
             })
-            session.clear()
+            was_admin = session.get("is_admin")
+            session.clear()  # جلسة جديدة بعد الدخول (حماية من سرقة الجلسة)
+            if was_admin:
+                session["is_admin"] = True
             session.permanent = True
             session["user_id"] = user["id"]
             log_event("register", user=user)
@@ -364,7 +375,10 @@ def login():
         password = request.form.get("password", "")
         user = next((u for u in store().all("users") if u["username"].lower() == username.lower()), None)
         if user and check_password_hash(user["password_hash"], password):
-            session.clear()
+            was_admin = session.get("is_admin")
+            session.clear()  # جلسة جديدة بعد الدخول (حماية من سرقة الجلسة)
+            if was_admin:
+                session["is_admin"] = True
             session.permanent = True
             session["user_id"] = user["id"]
             log_event("login", user=user)
@@ -611,15 +625,39 @@ def contact():
 
 
 # ---------- الصفحة السرية: السجلات والإحصائيات ----------
-def check_admin(token):
-    """الصفحة تعمل فقط إذا كان ADMIN_TOKEN معرّفًا والرابط يطابقه تمامًا."""
+# بصمة (SHA-256) رابط المشرف. البصمة نفسها ما تكشف الرابط، فوجودها في الكود آمن.
+# يمكن تغيير الرابط بوضع ADMIN_TOKEN جديد في إعدادات Vercel، فيُتجاهل هذا السطر.
+ADMIN_TOKEN_SHA256 = "d20ff855d3d5b466ac79f4a910e48ee1bf8f28b8836722f56280255da45924e6"
+
+
+def admin_token_ok(token):
+    """هل الرمز في الرابط هو رمز المشرف الصحيح؟"""
+    if not token:
+        return False
     expected = os.environ.get("ADMIN_TOKEN", "")
-    if len(expected) < 16 or not secrets.compare_digest(token, expected):
+    if expected:
+        return len(expected) >= 16 and secrets.compare_digest(token, expected)
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    return secrets.compare_digest(digest, ADMIN_TOKEN_SHA256)
+
+
+def check_admin(token=None):
+    """يفتح الصفحة إذا كان الرابط صحيحًا، ويتذكر المتصفح بعدها أنه مشرف.
+
+    من غير رابط صحيح ولا جلسة مشرف ترجع الصفحة «غير موجودة» حتى لا يُعرف أنها موجودة.
+    """
+    if token is not None:
+        if not admin_token_ok(token):
+            abort(404)
+        session["is_admin"] = True
+        session.permanent = True
+    elif not session.get("is_admin"):
         abort(404)
 
 
+@app.get("/admin")
 @app.get("/admin/<token>")
-def admin(token):
+def admin(token=None):
     check_admin(token)
     today = local_today()
     users = store().all("users")
@@ -688,15 +726,16 @@ def admin(token):
         f"الأحداث في آخر 14 يومًا: {sum(c['count'] for c in chart)}\nرسائل التواصل: {len(messages)}"
     )
     return render_template(
-        "admin.html", token=token, kpis=kpis, chart=chart, actions=actions, top_users=top_users,
+        "admin.html", kpis=kpis, chart=chart, actions=actions, top_users=top_users,
         rows=rows, total_rows=len(filtered), show_all=show_all, inbox=inbox, summary_text=summary_text,
         usernames=sorted(per_user), action_names={k: v[0] for k, v in ACTIONS.items()},
         f_user=f_user, f_action=f_action,
     )
 
 
+@app.get("/admin/logs.csv")
 @app.get("/admin/<token>/logs.csv")
-def admin_logs_csv(token):
+def admin_logs_csv(token=None):
     """تنزيل كل السجلات كملف CSV."""
     check_admin(token)
     out = io.StringIO()
@@ -713,7 +752,7 @@ def admin_logs_csv(token):
 
 @app.after_request
 def no_index_admin(response):
-    if request.path.startswith("/admin/"):
+    if request.path.startswith("/admin"):
         response.headers["X-Robots-Tag"] = "noindex, nofollow"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Cache-Control"] = "no-store"
