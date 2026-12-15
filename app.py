@@ -8,7 +8,7 @@ app.py — تطبيق StudyFlow الحقيقي (Flask).
   /tasks                       المهام
   /history                     السجل: نشاطك + المهام المنجزة
   /guide , /developers , /contact   دليل الاستخدام، المطورون، تواصل معنا
-  /admin/<ADMIN_TOKEN>         صفحة سرية: كل السجلات + إحصائيات (لمن عنده الرابط فقط)
+  /admin/<ADMIN_TOKEN>         صفحة سرية: كل السجلات + إحصائيات (الرابط + حساب المشرف)
 
 التشغيل على الجهاز:
     pip install -r requirements.txt
@@ -45,6 +45,8 @@ ACTIONS = {
     "register": ("أنشأ حسابًا", "user"),
     "login": ("سجّل الدخول", "user"),
     "login_failed": ("محاولة دخول فاشلة", "warn"),
+    "admin_login": ("دخل لوحة المشرف", "user"),
+    "admin_login_failed": ("محاولة دخول فاشلة للوحة المشرف", "warn"),
     "logout": ("سجّل الخروج", "user"),
     "add_subject": ("أضاف تصنيفًا", "add"),
     "delete_subject": ("حذف تصنيفًا", "delete"),
@@ -353,10 +355,10 @@ def register():
                 "password_hash": generate_password_hash(password),
                 "created_at": now_iso(),
             })
-            was_admin = session.get("is_admin")
+            was_admin = session.get("admin_ok")
             session.clear()  # جلسة جديدة بعد الدخول (حماية من سرقة الجلسة)
             if was_admin:
-                session["is_admin"] = True
+                session["admin_ok"] = True
             session.permanent = True
             session["user_id"] = user["id"]
             log_event("register", user=user)
@@ -375,10 +377,10 @@ def login():
         password = request.form.get("password", "")
         user = next((u for u in store().all("users") if u["username"].lower() == username.lower()), None)
         if user and check_password_hash(user["password_hash"], password):
-            was_admin = session.get("is_admin")
+            was_admin = session.get("admin_ok")
             session.clear()  # جلسة جديدة بعد الدخول (حماية من سرقة الجلسة)
             if was_admin:
-                session["is_admin"] = True
+                session["admin_ok"] = True
             session.permanent = True
             session["user_id"] = user["id"]
             log_event("login", user=user)
@@ -641,24 +643,66 @@ def admin_token_ok(token):
     return secrets.compare_digest(digest, ADMIN_TOKEN_SHA256)
 
 
-def check_admin(token=None):
-    """يفتح الصفحة إذا كان الرابط صحيحًا، ويتذكر المتصفح بعدها أنه مشرف.
+# حساب المشرف: اسم وكلمة مرور خاصة، مطلوبة مع الرابط السري.
+# نحفظ بصمة كلمة المرور فقط (scrypt)، فوجودها في الكود ما يكشف كلمة المرور.
+# يمكن تغييرهما بوضع ADMIN_USERNAME و ADMIN_PASSWORD في إعدادات Vercel.
+ADMIN_USERNAME = "admin"
+ADMIN_PASSWORD_HASH = (
+    "scrypt:32768:8:1$itEizK2h0vNBAAPY$1eaac83c8c66d3990fd10522ecfa00e8720545f6f5d4bba98075a116"
+    "ce94b656dd4eec67d4157f16b39bc348544f1afe2674eb09cb223f548c77da1c92b167c1"
+)
 
-    من غير رابط صحيح ولا جلسة مشرف ترجع الصفحة «غير موجودة» حتى لا يُعرف أنها موجودة.
+
+def admin_login_ok(username, password):
+    """هل اسم المشرف وكلمة مروره صحيحة؟"""
+    expected_user = os.environ.get("ADMIN_USERNAME", ADMIN_USERNAME)
+    if not username or not password:
+        return False
+    if not secrets.compare_digest(username.strip().lower(), expected_user.lower()):
+        return False
+    env_password = os.environ.get("ADMIN_PASSWORD", "")
+    if env_password:
+        return len(env_password) >= 8 and secrets.compare_digest(password, env_password)
+    return check_password_hash(ADMIN_PASSWORD_HASH, password)
+
+
+def admin_gate(token=None):
+    """يقرر من يدخل صفحة المشرف.
+
+    - الرابط غلط، أو بدون رابط ولا دخول مشرف: الصفحة «غير موجودة» حتى لا يُعرف أنها موجودة.
+    - الرابط صحيح لكن ما سجّل دخول المشرف: نعرض نموذج دخول المشرف.
+    - سجّل دخول المشرف: يرجع None وتفتح الصفحة.
     """
-    if token is not None:
-        if not admin_token_ok(token):
-            abort(404)
-        session["is_admin"] = True
-        session.permanent = True
-    elif not session.get("is_admin"):
+    if token is not None and not admin_token_ok(token):
         abort(404)
+    if session.get("admin_ok"):
+        return None
+    if token is None:
+        abort(404)
+    return render_template("admin_login.html", token=token, username="")
+
+
+@app.post("/admin/<token>")
+def admin_login(token):
+    if not admin_token_ok(token):
+        abort(404)
+    username = request.form.get("username", "")
+    if admin_login_ok(username, request.form.get("password", "")):
+        session["admin_ok"] = True
+        session.permanent = True
+        log_event("admin_login", username.strip()[:20])
+        return redirect(url_for("admin"))
+    log_event("admin_login_failed", username.strip()[:20])
+    flash("اسم المشرف أو كلمة المرور غير صحيحة.", "error")
+    return render_template("admin_login.html", token=token, username=username.strip()[:20]), 401
 
 
 @app.get("/admin")
 @app.get("/admin/<token>")
 def admin(token=None):
-    check_admin(token)
+    gate = admin_gate(token)
+    if gate is not None:
+        return gate
     today = local_today()
     users = store().all("users")
     logs = store().all("logs")
@@ -737,7 +781,9 @@ def admin(token=None):
 @app.get("/admin/<token>/logs.csv")
 def admin_logs_csv(token=None):
     """تنزيل كل السجلات كملف CSV."""
-    check_admin(token)
+    gate = admin_gate(token)
+    if gate is not None:
+        return gate
     out = io.StringIO()
     writer = csv.writer(out)
     writer.writerow(["id", "الوقت (الرياض)", "المستخدم", "الحدث", "التفاصيل"])

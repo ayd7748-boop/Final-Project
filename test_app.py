@@ -14,6 +14,8 @@ os.environ.pop("DATABASE_URL", None)
 os.environ.pop("POSTGRES_URL", None)
 os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="studyflow-test-")
 os.environ["ADMIN_TOKEN"] = "test-admin-token-1234567890"
+os.environ["ADMIN_USERNAME"] = "admin"
+os.environ["ADMIN_PASSWORD"] = "admin-pass-123"
 
 import app as studyflow  # noqa: E402
 from storage import CSVStore, to_type  # noqa: E402
@@ -95,6 +97,15 @@ def test_admin_token():
         os.environ["ADMIN_TOKEN"] = saved
 
 
+
+def test_admin_login():
+    assert studyflow.admin_login_ok("admin", "admin-pass-123")
+    assert studyflow.admin_login_ok(" Admin ", "admin-pass-123")     # حدّي: مسافات وحروف كبيرة
+    assert not studyflow.admin_login_ok("admin", "wrong")
+    assert not studyflow.admin_login_ok("", "")
+    assert not studyflow.admin_login_ok("tester", "admin-pass-123")
+
+
 def test_csv_store():
     store = CSVStore(tempfile.mkdtemp())
     row = store.add("tasks", {"user_id": 1, "title": "اختبار", "done": True})
@@ -164,19 +175,31 @@ def test_full_flow():
     post(c2, "/register", username="other", password="secret1", confirm="secret1")
     assert post(c2, f"/tasks/{tasks[0]['id']}/delete").status_code == 404
 
-    # الصفحة السرية
+    # الصفحة السرية: الرابط + حساب المشرف
+    token_url = "/admin/test-admin-token-1234567890"
     assert c.get("/admin").status_code == 404                       # بدون رابط
     assert c.get("/admin/wrong-token-1234567890").status_code == 404
-    page = c.get("/admin/test-admin-token-1234567890")
-    assert page.status_code == 200 and "tester" in page.get_data(as_text=True)
-    assert c.get("/admin").status_code == 200                       # المتصفح صار مشرفًا
+    page = c.get(token_url)                                         # الرابط وحده يعرض نموذج دخول فقط
+    assert page.status_code == 200 and "دخول المشرف" in page.get_data(as_text=True)
+    assert "نشطون هذا الأسبوع" not in page.get_data(as_text=True)    # بيانات اللوحة ما تظهر
+    assert c.get("/admin").status_code == 404                       # الرابط وحده ما يكفي
+    assert c.get(token_url + "/logs.csv").status_code == 200 and b"id" not in c.get(token_url + "/logs.csv").data[:10]
+    assert post(c, token_url, username="admin", password="wrong").status_code == 401
+    assert post(c, token_url, username="tester", password="secret1").status_code == 401  # حساب عادي ما يدخل
+    assert post(c, "/admin/wrong-token-1234567890", username="admin", password="admin-pass-123").status_code == 404
+    assert c.get("/admin").status_code == 404
+    assert post(c, token_url, username="admin", password="admin-pass-123").status_code == 302
+    page = c.get("/admin")
+    assert page.status_code == 200 and "نشطون هذا الأسبوع" in page.get_data(as_text=True)
     assert c.get("/admin/logs.csv").status_code == 200
     assert "لوحة المشرف" in c.get("/").get_data(as_text=True)       # رابط في القائمة
     assert client_with_csrf().get("/admin").status_code == 404      # متصفح ثاني ما يدخل
     post(c, "/logout")
     post(c, "/login", username="tester", password="secret1")
     assert c.get("/admin").status_code == 404                       # الخروج يلغي صلاحية المشرف
-    c.get("/admin/test-admin-token-1234567890")
+    post(c, "/logout")
+    c.get(token_url)
+    post(c, token_url, username="admin", password="admin-pass-123")
     post(c, "/login", username="tester", password="secret1")
     assert c.get("/admin").status_code == 200                       # الدخول ما يلغيها
 
@@ -187,7 +210,7 @@ def test_full_flow():
 
 
 if __name__ == "__main__":
-    tests = [test_validators, test_cleaners, test_percent_and_sorting, test_days, test_admin_token, test_csv_store, test_full_flow]
+    tests = [test_validators, test_cleaners, test_percent_and_sorting, test_days, test_admin_token, test_admin_login, test_csv_store, test_full_flow]
     for test in tests:
         test()
         print("✓", test.__name__)
