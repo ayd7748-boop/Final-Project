@@ -129,6 +129,8 @@ def score_reason(task, now):
         return _("متأخرة {n}.", n=count_label(late, "day"))
     if days_left == 0:
         start = minutes_of_day(task.get("due_time"))
+        if start is not None and start < now.hour * 60 + now.minute:
+            return _("كان موعدها اليوم الساعة {time} وفات.", time=clock(start))
         if start is not None:
             return _("موعدها اليوم الساعة {time}.", time=clock(start))
         return _("موعد تسليمها اليوم.")

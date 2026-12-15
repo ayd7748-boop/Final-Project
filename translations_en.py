@@ -458,6 +458,7 @@ EN = {
     "ما لها موعد، فتقدر تخلصها براحتك.": "It has no deadline, so you can do it at your own pace.",
     "متأخرة {n}.": "It's {n} overdue.",
     "موعدها اليوم الساعة {time}.": "It's due today at {time}.",
+    "كان موعدها اليوم الساعة {time} وفات.": "It was due today at {time} and that time has passed.",
     "موعد تسليمها اليوم.": "It's due today.",
     "موعد تسليمها بكرة.": "It's due tomorrow.",
     "موعد تسليمها بعد {n}.": "It's due in {n}.",

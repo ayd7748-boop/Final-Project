@@ -148,6 +148,7 @@ def test_i18n():
         assert i18n._("المهام") == "المهام"
         assert i18n.count_label(1) == "مهمة واحدة" and i18n.count_label(2) == "مهمتان"
         assert i18n.count_label(5) == "5 مهام" and i18n.count_label(11) == "11 مهمة"
+        assert i18n.count_label(0) == "0 مهام"                     # حدّي: صفر
     assert i18n.pick_lang("en") == "en"
     assert i18n.pick_lang("fr") == "ar"                            # لغة غير مدعومة -> العربية
     assert i18n.pick_lang(None) == "ar"
@@ -259,6 +260,7 @@ def test_assistant():
     assert [t["id"] for t in assistant.ranked(tasks, now)] == [1, 2, 3, 4]
     assert assistant.score_reason(late, now) == "متأخرة يومين."
     assert assistant.score_reason(soon, now) == "موعدها اليوم الساعة 3:00 م."
+    assert assistant.score_reason(make_task(9, "x", d(0), "09:00"), now) == "كان موعدها اليوم الساعة 9:00 ص وفات."
     assert assistant.score_reason(free, now) == "أولويتها عالية."
     assert assistant.score_reason(make_task(9, "x", d(5)), now) == "موعد تسليمها بعد 5 أيام."
 

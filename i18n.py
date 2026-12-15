@@ -69,6 +69,8 @@ def count_label(n, kind="task"):
         "session": ("جلسة واحدة", "جلستان", "جلسات", "جلسة"),
         "day": ("يوم واحد", "يومين", "أيام", "يومًا"),
     }[kind]
+    if n == 0:
+        return f"0 {forms[2]}"                       # «0 مهام»
     if n == 1:
         return forms[0]
     if n == 2:
