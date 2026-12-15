@@ -1,7 +1,11 @@
 {# عناصر قابلة لإعادة الاستخدام في أكثر من صفحة #}
 
+{% macro timer_icon() -%}
+<svg class="i-timer" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 9v4l2.5 2.5M9.5 2.5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+{%- endmacro %}
+
 {% macro priority_label(p) -%}
-{{ {'high': 'عالية', 'medium': 'متوسطة', 'low': 'منخفضة'}.get(p, 'متوسطة') }}
+{{ {'high': _('عالية'), 'medium': _('متوسطة'), 'low': _('منخفضة')}.get(p, _('متوسطة')) }}
 {%- endmacro %}
 
 {# سطر مهمة واحد. t = المهمة، colors = قاموس {اسم التصنيف: لونه} #}
@@ -17,7 +21,7 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button class="check" type="submit"
             aria-pressed="{{ 'true' if t.done else 'false' }}"
-            aria-label="تبديل حالة المهمة: {{ t.title }}"></button>
+            aria-label="{{ _('تبديل حالة المهمة: {title}', title=t.title) }}"></button>
   </form>
 
   <div class="task-body">
@@ -25,15 +29,85 @@
     <span class="task-meta">
       <span class="tag" style="--tag: {{ colors.get(t.subject, '#8A94A6') }}">{{ t.subject }}</span>
       {% if t.due_date %}<time class="due" datetime="{{ t.due_date }}">{{ t.due_date }}</time>{% endif %}
+      {% if t.due_time %}<span class="clock">{{ clock_label(t.due_time) }}{% if t.duration %} · {{ count_label(t.duration, 'minute') }}{% endif %}</span>{% endif %}
       <span class="prio prio-{{ t.priority }}">{{ priority_label(t.priority) }}</span>
     </span>
   </div>
 
+  {% if not t.done %}
+    <a class="icon-btn focus-btn" href="{{ url_for('focus', task=t.id) }}" title="{{ _('ركّز عليها') }}"
+       aria-label="{{ _('ابدأ مؤقت التركيز لـ: {title}', title=t.title) }}">{{ timer_icon() }}</a>
+  {% endif %}
+
   <form class="js-delete-form" method="post"
         action="{{ url_for('delete_task', task_id=t.id) }}"
-        data-confirm="حذف المهمة «{{ t.title }}»؟">
+        data-confirm="{{ _('حذف المهمة «{title}»؟', title=t.title) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button class="icon-btn" type="submit" aria-label="حذف المهمة: {{ t.title }}">×</button>
+    <button class="icon-btn" type="submit" aria-label="{{ _('حذف المهمة: {title}', title=t.title) }}">×</button>
   </form>
 </li>
+{% endmacro %}
+
+{# نافذة إضافة مهمة (في صفحتي المهام والجدول). next = الصفحة اللي نرجع لها بعد الإضافة #}
+{% macro task_dialog(subjects, next='') %}
+<dialog id="task-dialog" aria-labelledby="dialog-title">
+  <form class="dialog-form js-validate-form" id="task-form" method="post" action="{{ url_for('add_task') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+    <h2 id="dialog-title">{{ _('مهمة جديدة') }}</h2>
+
+    <div class="field">
+      <label for="task-title">{{ _('عنوان المهمة') }}</label>
+      <input id="task-title" name="title" type="text" maxlength="120" required
+             placeholder="{{ _('مثال: مراجعة الفصل الثالث') }}" data-required="{{ _('اكتب عنوان المهمة') }}">
+    </div>
+
+    <div class="field">
+      <label for="task-subject">{{ _('التصنيف') }}</label>
+      {% if subjects %}
+        <select id="task-subject" name="subject" required>
+          {% for s in subjects %}<option value="{{ s.name }}">{{ s.name }}</option>{% endfor %}
+        </select>
+      {% else %}
+        <p class="hint">{{ _('لا توجد تصنيفات بعد.') }} <a class="link" href="{{ url_for('subjects') }}">{{ _('أضف تصنيفًا أولًا') }}</a>.</p>
+      {% endif %}
+    </div>
+
+    <div class="field-row">
+      <div class="field">
+        <label for="task-due">{{ _('تاريخ التسليم') }}</label>
+        <input id="task-due" name="due_date" type="date">
+      </div>
+      <div class="field">
+        <label for="task-priority">{{ _('الأولوية') }}</label>
+        <select id="task-priority" name="priority">
+          <option value="high">{{ _('عالية') }}</option>
+          <option value="medium" selected>{{ _('متوسطة') }}</option>
+          <option value="low">{{ _('منخفضة') }}</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="field-row">
+      <div class="field">
+        <label for="task-time">{{ _('الوقت (اختياري)') }}</label>
+        <input id="task-time" name="due_time" type="time" step="300">
+      </div>
+      <div class="field">
+        <label for="task-duration">{{ _('المدة') }}</label>
+        <select id="task-duration" name="duration">
+          {% for m in [15, 30, 45, 60, 90, 120, 180] %}
+            <option value="{{ m }}" {% if m == 60 %}selected{% endif %}>{{ count_label(m, 'minute') }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <small class="hint">{{ _('حط وقت للمهمة عشان تطلع في الجدول في ساعتها.') }}</small>
+
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" type="button" data-close-dialog>{{ _('إلغاء') }}</button>
+      <button class="btn btn-primary" type="submit" {% if not subjects %}disabled{% endif %}>{{ _('إضافة المهمة') }}</button>
+    </div>
+  </form>
+</dialog>
 {% endmacro %}

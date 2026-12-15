@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="{{ lang }}" dir="{{ dir }}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,8 +11,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@300;400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  {% block head %}{% endblock %}
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
+  {% set ep = request.endpoint %}
 
   {% set brand %}
     <a class="brand" href="{{ url_for('dashboard') }}">
@@ -21,10 +23,18 @@
     </a>
   {% endset %}
 
+  {% set lang_switch %}
+    <a class="lang-switch" href="{{ url_for('set_language', code=other_lang, next=request.full_path.rstrip('?')) }}"
+       hreflang="{{ other_lang }}" lang="{{ other_lang }}">
+      <span aria-hidden="true">🌐</span> {{ LANGS[other_lang].name }}
+    </a>
+  {% endset %}
+
+  {% block layout %}
   <!-- شريط علوي يظهر على الجوال فقط -->
   <header class="topbar">
     {{ brand }}
-    <button class="menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="sidebar" aria-label="القائمة">
+    <button class="menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="sidebar" aria-label="{{ _('القائمة') }}">
       <span></span><span></span><span></span>
     </button>
   </header>
@@ -33,22 +43,23 @@
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-inner">
       {{ brand }}
-      <nav class="nav" aria-label="التنقل الرئيسي">
-        {% set ep = request.endpoint %}
+      <nav class="nav" aria-label="{{ _('التنقل الرئيسي') }}">
         {% if g.user %}
-          <a href="{{ url_for('dashboard') }}" {% if ep == 'dashboard' %}class="active" aria-current="page"{% endif %}>لوحة التحكم</a>
-          <a href="{{ url_for('subjects') }}" {% if ep == 'subjects' %}class="active" aria-current="page"{% endif %}>التصنيفات</a>
-          <a href="{{ url_for('tasks') }}" {% if ep == 'tasks' %}class="active" aria-current="page"{% endif %}>المهام</a>
-          <a href="{{ url_for('history') }}" {% if ep == 'history' %}class="active" aria-current="page"{% endif %}>السجل</a>
+          {% for endpoint, label in [('dashboard', _('لوحة التحكم')), ('subjects', _('التصنيفات')), ('tasks', _('المهام')),
+                                     ('schedule', _('الجدول')), ('focus', _('مؤقت التركيز')), ('history', _('السجل'))] %}
+            <a href="{{ url_for(endpoint) }}" {% if ep == endpoint %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
+          {% endfor %}
         {% else %}
-          <a href="{{ url_for('login') }}" {% if ep == 'login' %}class="active" aria-current="page"{% endif %}>تسجيل الدخول</a>
-          <a href="{{ url_for('register') }}" {% if ep == 'register' %}class="active" aria-current="page"{% endif %}>إنشاء حساب</a>
-          <a href="{{ url_for('guide') }}" {% if ep == 'guide' %}class="active" aria-current="page"{% endif %}>دليل الاستخدام</a>
+          {% for endpoint, label in [('dashboard', _('الرئيسية')), ('login', _('تسجيل الدخول')), ('register', _('إنشاء حساب')), ('guide', _('دليل الاستخدام'))] %}
+            <a href="{{ url_for(endpoint) }}" {% if ep == endpoint %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
+          {% endfor %}
         {% endif %}
         {% if session.admin_ok %}
-          <a href="{{ url_for('admin') }}" class="nav-admin{{ ' active' if ep == 'admin' }}" {% if ep == 'admin' %}aria-current="page"{% endif %}>لوحة المشرف</a>
+          <a href="{{ url_for('admin') }}" class="nav-admin{{ ' active' if ep == 'admin' }}" {% if ep == 'admin' %}aria-current="page"{% endif %}>{{ _('لوحة المشرف') }}</a>
         {% endif %}
       </nav>
+
+      {{ lang_switch }}
 
       {% if g.user %}
         <div class="account">
@@ -56,7 +67,7 @@
           <span class="account-name">{{ g.user.username }}</span>
           <form method="post" action="{{ url_for('logout') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button class="link" type="submit">خروج</button>
+            <button class="link" type="submit">{{ _('خروج') }}</button>
           </form>
         </div>
       {% endif %}
@@ -65,32 +76,15 @@
 
   <div class="main">
     <main class="content">
-      {% with messages = get_flashed_messages(with_categories=true) %}
-        {% if messages %}
-          <div class="flashes" role="status">
-            {% for category, message in messages %}
-              <p class="flash flash-{{ category }}">{{ message }}</p>
-            {% endfor %}
-          </div>
-        {% endif %}
-      {% endwith %}
-
+      {% include '_flashes.html' %}
       {% block content %}{% endblock %}
     </main>
-
-    <footer class="site-footer">
-      <div class="footer-links">
-        <a href="{{ url_for('guide') }}">دليل الاستخدام</a>
-        <a href="{{ url_for('developers') }}">المطورون</a>
-        <a href="{{ url_for('contact') }}">تواصل معنا</a>
-      </div>
-      <p class="footer-note">
-        <img src="{{ url_for('static', filename='img/logo.svg') }}" alt="" width="20" height="20">
-        StudyFlow Team · 2026
-      </p>
-    </footer>
+    {% include '_footer.html' %}
   </div>
+  {% endblock %}
 
+  <script>window.SF_I18N = {{ js_strings|tojson }};</script>
   <script src="{{ url_for('static', filename='js/main.js') }}" defer></script>
+  {% block scripts %}{% endblock %}
 </body>
 </html>

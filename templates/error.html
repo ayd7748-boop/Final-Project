@@ -1,11 +1,11 @@
 {% extends 'base.html' %}
 
-{% block title %}خطأ {{ code }}{% endblock %}
+{% block title %}{{ _('خطأ') }} {{ code }}{% endblock %}
 
 {% block content %}
 <div class="error-page">
   <p class="error-code">{{ code }}</p>
   <h1>{{ message }}</h1>
-  <a class="btn btn-primary" href="{{ url_for('dashboard') }}">الرجوع للرئيسية</a>
+  <a class="btn btn-primary" href="{{ url_for('dashboard') }}">{{ _('الرجوع للرئيسية') }}</a>
 </div>
 {% endblock %}

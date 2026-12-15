@@ -1,0 +1,68 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import task_dialog, timer_icon %}
+
+{% block title %}{{ _('الجدول') }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>{{ _('جدول الأسبوع') }}</h1>
+    <p class="muted">{{ _('مهامك حسب اليوم والساعة. أضف وقت للمهمة عشان تنحط في مكانها.') }}</p>
+  </div>
+  <button class="btn btn-primary" type="button" data-open-dialog>{{ _('مهمة بوقت') }}</button>
+</header>
+
+<nav class="week-nav" aria-label="{{ _('التنقل بين الأسابيع') }}">
+  <a class="btn btn-ghost btn-sm" href="{{ url_for('schedule', week=prev_week) }}" rel="prev">
+    <span class="flip" aria-hidden="true">→</span> {{ _('الأسبوع السابق') }}
+  </a>
+  <strong class="week-label">{{ week_label }}</strong>
+  {% if not is_this_week %}<a class="link" href="{{ url_for('schedule') }}">{{ _('هذا الأسبوع') }}</a>{% endif %}
+  <a class="btn btn-ghost btn-sm" href="{{ url_for('schedule', week=next_week) }}" rel="next">
+    {{ _('الأسبوع الجاي') }} <span class="flip" aria-hidden="true">←</span>
+  </a>
+</nav>
+
+<div class="week" style="--minutes: {{ total_minutes }}">
+  <div class="week-hours" aria-hidden="true">
+    <div class="day-head"></div>
+    <div class="day-allday"></div>
+    <div class="hours-rail">
+      {% for h in hours %}<span style="--top: {{ h.top }}">{{ h.label }}</span>{% endfor %}
+    </div>
+  </div>
+
+  {% for d in days %}
+    {% set key = d.isoformat() %}
+    {% set bucket = by_day[key] %}
+    <section class="week-day{{ ' is-today' if d == today }}" aria-label="{{ weekday_name(d) }} {{ d.day }} {{ month_name(d.month) }}">
+      <h2 class="day-head">
+        <span class="day-name">{{ weekday_name(d) }}</span>
+        <span class="day-num">{{ d.day }}</span>
+      </h2>
+
+      <ul class="day-allday">
+        {% for t in bucket.untimed %}
+          <li class="chip-task{{ ' is-done' if t.done }}" style="--tag: {{ t.color }}" title="{{ t.title }}">{{ t.title }}</li>
+        {% endfor %}
+      </ul>
+
+      <ol class="day-grid">
+        {% if d == today and now_top is not none %}<li class="now-line" style="--top: {{ now_top }}" aria-hidden="true"></li>{% endif %}
+        {% for t in bucket.timed %}
+          <li class="slot{{ ' is-done' if t.done }}{{ ' is-short' if t.height < 50 }}" style="--top: {{ t.top }}; --h: {{ t.height }}; --tag: {{ t.color }}"
+              title="{{ t.title }} · {{ t.time }}">
+            <span class="slot-time">{{ t.time }}{% if t.duration %} · {{ count_label(t.duration, 'minute') }}{% endif %}</span>
+            <span class="slot-title">{{ t.title }}</span>
+            <span class="slot-subject">{{ t.subject }}</span>
+            {% if not t.done %}<a class="slot-focus" href="{{ url_for('focus', task=t.id) }}" aria-label="{{ _('ابدأ مؤقت التركيز لـ: {title}', title=t.title) }}">{{ timer_icon() }}</a>{% endif %}
+          </li>
+        {% endfor %}
+        {% if not bucket.timed and not bucket.untimed %}<li class="day-empty">{{ _('فاضي') }}</li>{% endif %}
+      </ol>
+    </section>
+  {% endfor %}
+</div>
+
+{{ task_dialog(subjects, next=request.full_path.rstrip('?')) }}
+{% endblock %}

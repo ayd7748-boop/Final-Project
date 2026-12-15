@@ -1,30 +1,36 @@
 {% extends 'base.html' %}
 
-{% block title %}تواصل معنا{% endblock %}
+{% block title %}{{ _('تواصل معنا') }}{% endblock %}
 
 {% block content %}
 <header class="page-head">
   <div>
-    <h1>تواصل معنا</h1>
-    <p class="muted">عندك اقتراح، أو لقيت مشكلة، أو تبي تقول رأيك؟ اكتب لنا.</p>
+    <h1>{{ _('تواصل معنا') }}</h1>
+    <p class="muted">{{ _('عندك اقتراح، أو لقيت مشكلة، أو تبي تقول رأيك؟ اكتب لنا.') }}</p>
   </div>
 </header>
 
 <form class="panel contact-form js-validate-form" method="post">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <div class="field">
-    <label for="c-name">اسمك (اختياري)</label>
-    <input id="c-name" name="name" type="text" maxlength="60" value="{{ name or (g.user.username if g.user else '') }}">
+  <div class="field-row">
+    <div class="field">
+      <label for="c-name">{{ _('اسمك (اختياري)') }}</label>
+      <input id="c-name" name="name" type="text" maxlength="60" value="{{ name or (g.user.username if g.user else '') }}">
+    </div>
+    <div class="field">
+      <label for="c-email">{{ _('بريدك للرد (اختياري)') }}</label>
+      <input id="c-email" name="email" type="email" maxlength="120" value="{{ email }}" autocomplete="email" dir="ltr">
+    </div>
   </div>
   <div class="field">
-    <label for="c-body">رسالتك</label>
-    <textarea id="c-body" name="body" rows="6" maxlength="1000" required data-required="اكتب رسالتك">{{ body }}</textarea>
-    <small class="hint">لا تكتب كلمة مرور أو رقم جوال أو أي معلومة شخصية.</small>
+    <label for="c-body">{{ _('رسالتك') }}</label>
+    <textarea id="c-body" name="body" rows="6" maxlength="1000" required data-required="{{ _('اكتب رسالتك') }}">{{ body }}</textarea>
+    <small class="hint">{{ _('لا تكتب كلمة مرور أو رقم جوال أو أي معلومة شخصية.') }}</small>
   </div>
   <div class="hp" aria-hidden="true">
-    <label for="c-website">اتركه فارغًا</label>
+    <label for="c-website">{{ _('اتركه فارغًا') }}</label>
     <input id="c-website" name="website" type="text" tabindex="-1" autocomplete="off">
   </div>
-  <button class="btn btn-primary" type="submit">إرسال</button>
+  <button class="btn btn-primary" type="submit">{{ _('إرسال') }}</button>
 </form>
 {% endblock %}

@@ -7,6 +7,9 @@ app.py — تطبيق StudyFlow الحقيقي (Flask).
   /subjects                    التصنيفات (مع المجموعات والفرز)
   /tasks                       المهام
   /history                     السجل: نشاطك + المهام المنجزة
+  /schedule                    جدول الأسبوع: المهام حسب اليوم والساعة
+  /focus                       مؤقت التركيز (بومودورو) وسجل جلسات التركيز
+  /lang/<ar|en>                تغيير لغة الموقع
   /guide , /developers , /contact   دليل الاستخدام، المطورون، تواصل معنا
   /admin/<ADMIN_TOKEN>         صفحة سرية: كل السجلات + إحصائيات (الرابط + حساب المشرف)
 
@@ -30,6 +33,8 @@ from flask import (
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from i18n import LANGS, _, count_label, current_lang, day_label, month_name, pick_lang, time_label, weekday_name
+from mailer import send_contact_email
 from storage import open_store
 
 # ---------- الإعدادات ----------
@@ -39,15 +44,19 @@ DEFAULT_COLOR = "#3B5BDB"
 DEFAULT_GROUP = "عام"
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_؀-ۿ]{3,20}$")
 COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
+FOCUS_MINUTES = (1, 180)          # أقل وأكثر مدة لجلسة تركيز واحدة
+SCHEDULE_HOURS = (6, 24)          # ساعات جدول الأسبوع: من 6 الصبح إلى 12 بالليل
 
 # وصف كل نوع حدث في السجل: (النص، نوع الأيقونة)
 ACTIONS = {
     "register": ("أنشأ حسابًا", "user"),
-    "login": ("سجّل الدخول", "user"),
+    "login": ("سجّل دخوله", "user"),
     "login_failed": ("محاولة دخول فاشلة", "warn"),
     "admin_login": ("دخل لوحة المشرف", "user"),
     "admin_login_failed": ("محاولة دخول فاشلة للوحة المشرف", "warn"),
-    "logout": ("سجّل الخروج", "user"),
+    "logout": ("سجّل خروجه", "user"),
     "add_subject": ("أضاف تصنيفًا", "add"),
     "delete_subject": ("حذف تصنيفًا", "delete"),
     "move_subject": ("غيّر مجموعة تصنيف", "edit"),
@@ -56,6 +65,7 @@ ACTIONS = {
     "reopen_task": ("أعاد فتح مهمة", "edit"),
     "delete_task": ("حذف مهمة", "delete"),
     "contact": ("أرسل رسالة تواصل", "mail"),
+    "focus": ("أنهى جلسة تركيز", "done"),
 }
 
 # نفس الأحداث بصيغة المتكلم لصفحة "السجل" الخاصة بالمستخدم
@@ -64,12 +74,8 @@ MY_ACTIONS = {
     "logout": "سجّلت الخروج", "add_subject": "أضفت تصنيف", "delete_subject": "حذفت تصنيف",
     "move_subject": "نقلت تصنيف", "add_task": "أضفت مهمة", "complete_task": "أنجزت مهمة",
     "reopen_task": "أعدت فتح مهمة", "delete_task": "حذفت مهمة", "contact": "أرسلت رسالة",
+    "focus": "أنهيت جلسة تركيز",
 }
-
-ARABIC_MONTHS = [
-    "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
-    "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
-]
 
 
 _store = None
@@ -106,6 +112,42 @@ app.config.update(
     SESSION_COOKIE_SECURE=bool(os.environ.get("VERCEL")),
     PERMANENT_SESSION_LIFETIME=timedelta(days=30),
 )
+app.jinja_env.globals.update(_=_, count_label=count_label, day_label=day_label, time_label=time_label,
+                             weekday_name=weekday_name, month_name=month_name, LANGS=LANGS)
+
+# نصوص يحتاجها main.js، تُرسل له مترجمة داخل الصفحة
+JS_STRINGS = [
+    "اليوم", "غدًا", "أمس", "متأخرة: ", "{done} من {total} مكتملة", "، المعروض {shown}",
+    "هل أنت متأكد من الحذف؟", "تم النسخ ✓", "انسخ الملخص:",
+    "تركيز", "استراحة قصيرة", "استراحة طويلة", "ابدأ", "إيقاف مؤقت", "كمّل",
+    "انتهت جلسة التركيز! خذ استراحة.", "انتهت الاستراحة. يلا نركز!", "تم حفظ الجلسة: {minutes} دقيقة",
+    "ما قدرنا نحفظ الجلسة. تأكد من الإنترنت.", "دقيقة", "StudyFlow · تركيز",
+]
+
+
+@app.context_processor
+def inject_language():
+    lang = current_lang()
+    return {"lang": lang, "dir": LANGS[lang]["dir"], "other_lang": "en" if lang == "ar" else "ar",
+            "js_strings": {text: _(text) for text in JS_STRINGS}}
+
+
+def clock_label(hhmm):
+    """«14:30» -> «2:30 م» / "2:30 PM"، أو نص فارغ إذا الوقت غلط."""
+    if not TIME_RE.match(hhmm or ""):
+        return ""
+    return time_label(datetime.strptime(hhmm, "%H:%M"))
+
+
+app.jinja_env.globals["clock_label"] = clock_label
+
+
+def group_label(name):
+    """اسم المجموعة للعرض: «عام» الافتراضية تُترجم، والباقي كما كتبه المستخدم."""
+    return _(DEFAULT_GROUP) if name == DEFAULT_GROUP else name
+
+
+app.jinja_env.filters["group_label"] = group_label
 
 
 
@@ -134,20 +176,20 @@ def validate_username(name):
     المسموح: 3 إلى 20 حرفًا (عربي أو إنجليزي) أو أرقام أو _ ، بدون مسافات.
     """
     if not name:
-        return "اكتب اسم المستخدم."
+        return _("اكتب اسم المستخدم.")
     if not USERNAME_RE.match(name):
-        return "اسم المستخدم من 3 إلى 20 حرفًا: حروف أو أرقام أو _ بدون مسافات."
+        return _("اسم المستخدم من 3 إلى 20 حرفًا: حروف أو أرقام أو _ بدون مسافات.")
     return None
 
 
 def validate_password(password, confirm=None):
     """يرجع رسالة خطأ إذا كانت كلمة المرور ضعيفة أو غير متطابقة، أو None."""
     if len(password) < 6:
-        return "كلمة المرور 6 أحرف على الأقل."
+        return _("كلمة المرور 6 أحرف على الأقل.")
     if len(password) > 128:
-        return "كلمة المرور طويلة جدًا."
+        return _("كلمة المرور طويلة جدًا.")
     if confirm is not None and password != confirm:
-        return "كلمتا المرور غير متطابقتين."
+        return _("كلمتا المرور غير متطابقتين.")
     return None
 
 
@@ -169,6 +211,55 @@ def clean_date(value):
         return ""
 
 
+def clean_time(value):
+    """يرجع الوقت بصيغة HH:MM (24 ساعة) إذا كان صحيحًا، وإلا نصًا فارغًا."""
+    value = (value or "").strip()[:5]
+    return value if TIME_RE.match(value) else ""
+
+
+def clean_duration(value):
+    """مدة المهمة بالدقائق: من 5 إلى 600، أو 0 إذا كانت فارغة أو غلط."""
+    try:
+        minutes = int(value)
+    except (TypeError, ValueError):
+        return 0
+    if minutes <= 0:
+        return 0
+    return max(5, min(600, minutes))
+
+
+def clean_email(value):
+    """بريد إلكتروني بشكل صحيح تقريبيًا، أو نص فارغ."""
+    value = (value or "").strip()[:120]
+    return value if EMAIL_RE.match(value) else ""
+
+
+def clean_focus_minutes(value):
+    """مدة جلسة التركيز بالدقائق (1 إلى 180)، أو None إذا كانت غلط."""
+    try:
+        minutes = int(value)
+    except (TypeError, ValueError):
+        return None
+    low, high = FOCUS_MINUTES
+    return minutes if low <= minutes <= high else None
+
+
+def task_sort_key(task):
+    """ترتيب المهام: الأقرب تاريخًا ثم الأبكر وقتًا، والمهام بدون تاريخ آخرها."""
+    return (task["due_date"] or "9999-99-99", task.get("due_time") or "99:99")
+
+
+def week_start(day):
+    """أول يوم في الأسبوع (الأحد) للتاريخ day."""
+    return day - timedelta(days=(day.weekday() + 1) % 7)
+
+
+def minutes_of(hhmm):
+    """«14:30» -> 870 دقيقة من بداية اليوم."""
+    hours, minutes = hhmm.split(":")
+    return int(hours) * 60 + int(minutes)
+
+
 def clean_group(value):
     """اسم المجموعة بعد تنظيفه (40 حرفًا كحد أقصى)، أو «عام» إذا كان فارغًا."""
     value = " ".join((value or "").split())[:40]
@@ -182,7 +273,7 @@ def percent(done, total):
     return round(done * 100 / total)
 
 
-SORTS = {
+SORTS = {  # النص يُترجم عند العرض
     "name": "الاسم",
     "progress": "الأعلى إنجازًا",
     "least": "الأقل إنجازًا",
@@ -210,20 +301,7 @@ def group_subjects(subjects):
     return [(name, groups[name]) for name in names]
 
 
-def day_label(day, today):
-    """«اليوم» أو «أمس» أو تاريخ مثل «13 ديسمبر»."""
-    if day == today:
-        return "اليوم"
-    if day == today - timedelta(days=1):
-        return "أمس"
-    text = f"{day.day} {ARABIC_MONTHS[day.month - 1]}"
-    return text if day.year == today.year else f"{text} {day.year}"
-
-
-def time_label(moment):
-    """وقت مثل «3:05 م»."""
-    hour = moment.hour % 12 or 12
-    return f"{hour}:{moment.minute:02d} {'ص' if moment.hour < 12 else 'م'}"
+# day_label و time_label في i18n.py (تدعم اللغتين)
 
 
 def group_by_day(items, today):
@@ -234,9 +312,14 @@ def group_by_day(items, today):
     return [(day_label(d, today), days[d]) for d in sorted(days, reverse=True)]
 
 
-def daily_counts(moments, today, days=14):
-    """عدد الأحداث في كل يوم من آخر days يوم (الأقدم أولًا) لرسم الأعمدة."""
-    counts = Counter(m.date() for m in moments)
+def daily_counts(moments, today, days=14, weights=None):
+    """عدد الأحداث في كل يوم من آخر days يوم (الأقدم أولًا) لرسم الأعمدة.
+
+    weights (اختياري): وزن كل حدث بدل 1، مثل عدد دقائق جلسة التركيز.
+    """
+    counts = Counter()
+    for i, m in enumerate(moments):
+        counts[m.date()] += weights[i] if weights else 1
     result = []
     for back in range(days - 1, -1, -1):
         d = today - timedelta(days=back)
@@ -270,6 +353,7 @@ app.jinja_env.globals["csrf_token"] = csrf_token
 
 @app.before_request
 def load_user_and_check_csrf():
+    g.lang = pick_lang(request.cookies.get("lang"), request.accept_languages)
     g.user = None
     user_id = session.get("user_id")
     if user_id:
@@ -280,7 +364,7 @@ def load_user_and_check_csrf():
     if request.method == "POST":
         sent = request.form.get("csrf_token") or request.headers.get("X-CSRF-Token", "")
         if not sent or not secrets.compare_digest(sent, session.get("csrf", "")):
-            abort(400, "انتهت صلاحية الصفحة. حدّثها وحاول مرة ثانية.")
+            abort(400, _("انتهت صلاحية الصفحة. حدّثها وحاول مرة ثانية."))
 
 
 def login_required(view):
@@ -346,7 +430,7 @@ def register():
         password = request.form.get("password", "")
         error = validate_username(username) or validate_password(password, request.form.get("confirm", ""))
         if not error and any(u["username"].lower() == username.lower() for u in store().all("users")):
-            error = "اسم المستخدم مأخوذ. جرّب اسمًا آخر."
+            error = _("اسم المستخدم مأخوذ. جرّب اسمًا آخر.")
         if error:
             flash(error, "error")
         else:
@@ -362,7 +446,7 @@ def register():
             session.permanent = True
             session["user_id"] = user["id"]
             log_event("register", user=user)
-            flash(f"أهلًا {username}! حسابك جاهز. ابدأ بإضافة تصنيف.", "success")
+            flash(_("أهلًا {name}! حسابك جاهز. ابدأ بإضافة تصنيف.", name=username), "success")
             return redirect(url_for("subjects"))
     return render_template("auth.html", mode="register", username=username)
 
@@ -387,7 +471,7 @@ def login():
             return redirect(safe_next(request.args.get("next")))
         if user:
             log_event("login_failed", user=user)
-        flash("اسم المستخدم أو كلمة المرور غير صحيحة.", "error")
+        flash(_("اسم المستخدم أو كلمة المرور غير صحيحة."), "error")
     return render_template("auth.html", mode="login", username=username)
 
 
@@ -396,21 +480,37 @@ def logout():
     if g.user:
         log_event("logout")
     session.clear()
-    flash("سجّلت الخروج. نشوفك قريب!", "success")
+    flash(_("سجّلت الخروج. نشوفك قريب!"), "success")
     return redirect(url_for("login"))
 
 
 # ---------- الصفحات الرئيسية ----------
+@app.get("/lang/<code>")
+def set_language(code):
+    """يغيّر لغة الموقع ويرجع لنفس الصفحة. اللغة تُحفظ في كوكي لمدة سنة."""
+    if code not in LANGS:
+        abort(404)
+    response = redirect(safe_next(request.args.get("next")))
+    response.set_cookie("lang", code, max_age=365 * 24 * 3600, samesite="Lax",
+                        secure=bool(os.environ.get("VERCEL")))
+    return response
+
+
 @app.get("/")
-@login_required
 def dashboard():
+    if g.user is None:
+        return render_template("landing.html")  # الزائر يشوف صفحة التعريف ثلاثية الأبعاد
     tasks = store().all("tasks", user_id=g.user["id"])
     subjects = my_subjects()
     total = len(tasks)
     done = sum(t["done"] for t in tasks)
     stats = {"subjects": len(subjects), "total": total, "done": done, "pending": total - done}
-    pending = sorted((t for t in tasks if not t["done"]), key=lambda t: t["due_date"] or "9999-99-99")
-    return render_template("dashboard.html", stats=stats, upcoming_tasks=pending[:5], subjects=subjects)
+    pending = sorted((t for t in tasks if not t["done"]), key=task_sort_key)
+    today = local_today().isoformat()
+    today_plan = sorted((t for t in tasks if t["due_date"] == today and t["due_time"]), key=task_sort_key)
+    focus_today = sum(f["minutes"] for f in my_focus_sessions() if f["local"].date() == local_today())
+    return render_template("dashboard.html", stats=stats, upcoming_tasks=pending[:5], subjects=subjects,
+                           today_plan=today_plan, focus_today=focus_today)
 
 
 @app.get("/subjects")
@@ -435,7 +535,7 @@ def subjects():
         total=len(all_subjects),
         current_group=current_group,
         sort=sort,
-        sorts=SORTS,
+        sorts={key: _(label) for key, label in SORTS.items()},
     )
 
 
@@ -443,6 +543,105 @@ def subjects():
 @login_required
 def tasks():
     return render_template("tasks.html", tasks=store().all("tasks", user_id=g.user["id"]), subjects=my_subjects())
+
+
+@app.get("/schedule")
+@login_required
+def schedule():
+    """جدول الأسبوع: كل يوم عمود، والمهام اللي لها وقت توضع حسب ساعتها."""
+    today = local_today()
+    try:
+        start = week_start(date.fromisoformat(request.args.get("week", "")))
+    except ValueError:
+        start = week_start(today)
+    days = [start + timedelta(days=i) for i in range(7)]
+    first_hour, last_hour = SCHEDULE_HOURS
+    colors = {s["name"]: s["color"] for s in store().all("subjects", user_id=g.user["id"])}
+
+    by_day = {d.isoformat(): {"timed": [], "untimed": []} for d in days}
+    for t in store().all("tasks", user_id=g.user["id"]):
+        bucket = by_day.get(t["due_date"])
+        if bucket is None:
+            continue
+        item = {**t, "color": colors.get(t["subject"], "#8A94A6")}
+        if t["due_time"]:
+            start_min = max(minutes_of(t["due_time"]), first_hour * 60)
+            length = t["duration"] or 30
+            end_min = min(start_min + length, last_hour * 60)
+            item.update(top=start_min - first_hour * 60, height=max(end_min - start_min, 20),
+                        time=clock_label(t["due_time"]))
+            bucket["timed"].append(item)
+        else:
+            bucket["untimed"].append(item)
+    for bucket in by_day.values():
+        bucket["timed"].sort(key=task_sort_key)
+
+    hours = [{"label": time_label(datetime(2000, 1, 1, h % 24)), "top": (h - first_hour) * 60}
+             for h in range(first_hour, last_hour)]
+    week_label = f"{days[0].day} {month_name(days[0].month)} – {days[-1].day} {month_name(days[-1].month)} {days[-1].year}"
+    now = datetime.now(RIYADH)
+    now_top = (now.hour * 60 + now.minute) - first_hour * 60
+    return render_template(
+        "schedule.html", days=days, by_day=by_day, hours=hours, today=today, week_label=week_label,
+        prev_week=(start - timedelta(days=7)).isoformat(), next_week=(start + timedelta(days=7)).isoformat(),
+        is_this_week=start == week_start(today), subjects=my_subjects(),
+        total_minutes=(last_hour - first_hour) * 60, now_top=now_top if 0 <= now_top < (last_hour - first_hour) * 60 else None,
+    )
+
+
+# ---------- مؤقت التركيز ----------
+def my_focus_sessions():
+    """جلسات التركيز للمستخدم الحالي مع وقتها المحلي، الأقدم أولًا."""
+    sessions = []
+    for f in store().all("focus", user_id=g.user["id"]):
+        moment = to_local(f["created_at"])
+        if moment:
+            sessions.append({**f, "local": moment})
+    return sessions
+
+
+@app.get("/focus")
+@login_required
+def focus():
+    today = local_today()
+    sessions = my_focus_sessions()
+    todays = [f for f in sessions if f["local"].date() == today]
+    week_from = today - timedelta(days=6)
+    pending = sorted((t for t in store().all("tasks", user_id=g.user["id"]) if not t["done"]), key=task_sort_key)
+    chosen = request.args.get("task", type=int)
+    stats = {
+        "today_minutes": sum(f["minutes"] for f in todays),
+        "today_sessions": len(todays),
+        "week_minutes": sum(f["minutes"] for f in sessions if f["local"].date() >= week_from),
+        "total_sessions": len(sessions),
+    }
+    recent = [{**f, "time": time_label(f["local"]), "day": day_label(f["local"].date(), today)}
+              for f in reversed(sessions[-8:])]
+    chart = daily_counts([f["local"] for f in sessions], today, days=7, weights=[f["minutes"] for f in sessions])
+    return render_template("focus.html", tasks=pending, chosen=chosen, stats=stats, recent=recent, chart=chart)
+
+
+@app.post("/focus/log")
+@login_required
+def log_focus():
+    """يحفظ جلسة تركيز انتهت. يرسلها main.js تلقائيًا عند انتهاء المؤقت."""
+    minutes = clean_focus_minutes(request.form.get("minutes"))
+    if minutes is None:
+        if is_ajax():
+            return jsonify(ok=False), 400
+        flash(_("مدة الجلسة غير صحيحة."), "error")
+        return redirect(url_for("focus"))
+    task_id = request.form.get("task_id", type=int) or 0
+    task = store().get("tasks", task_id) if task_id else None
+    if task is None or task["user_id"] != g.user["id"]:
+        task, task_id = None, 0
+    store().add("focus", {"user_id": g.user["id"], "task_id": task_id, "task_title": task["title"] if task else "",
+                          "minutes": minutes, "created_at": now_iso()})
+    log_event("focus", f"{minutes} min" + (f" · {task['title']}" if task else ""))
+    if is_ajax():
+        return jsonify(ok=True, minutes=minutes)
+    flash(_("تم حفظ الجلسة: {minutes} دقيقة", minutes=minutes), "success")
+    return redirect(url_for("focus"))
 
 
 @app.get("/history")
@@ -456,7 +655,7 @@ def history():
     for entry in reversed(logs[-300:]):
         moment = to_local(entry["created_at"])
         if moment:
-            text = MY_ACTIONS.get(entry["action"], entry["action"])
+            text = _(MY_ACTIONS.get(entry["action"], entry["action"]))
             activity.append({**entry, "local": moment, "time": time_label(moment), "text": text,
                              "kind": ACTIONS.get(entry["action"], ("", "edit"))[1]})
 
@@ -472,10 +671,10 @@ def history():
     finished.sort(key=lambda t: t["local"], reverse=True)
 
     done_days = {t["local"].date() for t in finished}
-    week_start = today - timedelta(days=6)
+    week_from = today - timedelta(days=6)
     summary = {
         "done_total": len(finished),
-        "done_week": sum(1 for t in finished if t["local"].date() >= week_start),
+        "done_week": sum(1 for t in finished if t["local"].date() >= week_from),
         "streak": streak(done_days, today),
         "actions": len(logs),
     }
@@ -493,15 +692,15 @@ def add_subject():
     name = " ".join(request.form.get("name", "").split())[:40]
     existing = store().all("subjects", user_id=g.user["id"])
     if not name:
-        flash("اكتب اسم التصنيف.", "error")
+        flash(_("اكتب اسم التصنيف."), "error")
     elif any(s["name"] == name for s in existing):
-        flash("هذا التصنيف موجود بالفعل.", "error")
+        flash(_("هذا التصنيف موجود بالفعل."), "error")
     else:
         group = clean_group(request.form.get("group"))
         store().add("subjects", {"user_id": g.user["id"], "name": name, "group": group,
                                  "color": clean_color(request.form.get("color")), "created_at": now_iso()})
         log_event("add_subject", f"{name} ({group})")
-        flash(f"تمت إضافة تصنيف «{name}» في مجموعة «{group}».", "success")
+        flash(_("تمت إضافة تصنيف «{name}» في مجموعة «{group}».", name=name, group=group_label(group)), "success")
     return redirect(url_for("subjects"))
 
 
@@ -514,7 +713,7 @@ def move_subject(subject_id):
     group = clean_group(request.form.get("group"))
     store().update("subjects", subject_id, group=group)
     log_event("move_subject", f"{subject['name']} ← {group}")
-    flash(f"نقلت «{subject['name']}» إلى مجموعة «{group}».", "success")
+    flash(_("نقلت «{name}» إلى مجموعة «{group}».", name=subject["name"], group=group_label(group)), "success")
     return redirect(request.referrer or url_for("subjects"))
 
 
@@ -527,7 +726,7 @@ def delete_subject(subject_id):
     store().delete("subjects", id=subject_id)
     store().delete("tasks", user_id=g.user["id"], subject=subject["name"])  # تُحذف مهامه معه
     log_event("delete_subject", subject["name"])
-    flash(f"تم حذف تصنيف «{subject['name']}» ومهامه.", "success")
+    flash(_("تم حذف تصنيف «{name}» ومهامه.", name=subject["name"]), "success")
     return redirect(url_for("subjects"))
 
 
@@ -539,17 +738,20 @@ def add_task():
     subject = request.form.get("subject", "").strip()
     names = {s["name"] for s in store().all("subjects", user_id=g.user["id"])}
     if not title or subject not in names:
-        flash("اكتب عنوان المهمة واختر التصنيف.", "error")
-        return redirect(url_for("tasks"))
+        flash(_("اكتب عنوان المهمة واختر التصنيف."), "error")
+        return redirect(safe_next(request.form.get("next") or url_for("tasks")))
+    due_date = clean_date(request.form.get("due_date"))
+    due_time = clean_time(request.form.get("due_time")) if due_date else ""
     store().add("tasks", {
         "user_id": g.user["id"], "title": title, "subject": subject,
-        "due_date": clean_date(request.form.get("due_date")),
+        "due_date": due_date, "due_time": due_time,
+        "duration": clean_duration(request.form.get("duration")) if due_time else 0,
         "priority": clean_priority(request.form.get("priority")),
         "done": False, "created_at": now_iso(), "done_at": "",
     })
     log_event("add_task", title)
-    flash("تمت إضافة المهمة.", "success")
-    return redirect(url_for("tasks"))
+    flash(_("تمت إضافة المهمة."), "success")
+    return redirect(safe_next(request.form.get("next") or url_for("tasks")))
 
 
 @app.post("/tasks/<int:task_id>/toggle")
@@ -570,7 +772,7 @@ def delete_task(task_id):
     task = my_task(task_id)
     store().delete("tasks", id=task_id)
     log_event("delete_task", task["title"])
-    flash("تم حذف المهمة.", "success")
+    flash(_("تم حذف المهمة."), "success")
     return redirect(request.referrer or url_for("tasks"))
 
 
@@ -581,11 +783,11 @@ def guide():
 
 
 TEAM = [
-    {"slug": "rawaf", "name": "رواف عسيري", "role": "Project Leader & Python Developer",
+    {"slug": "rawaf", "name": "رواف عسيري", "name_en": "Rawaf Asiri", "role": "Project Leader & Python Developer",
      "items": ["قيادة الفريق وتوزيع المهام", "برمجة الوظائف الأساسية بـ Python", "الإشراف على جودة المشروع", "تجهيز العرض النهائي"]},
-    {"slug": "mohammed", "name": "محمد الشهراني", "role": "Frontend Developer",
+    {"slug": "mohammed", "name": "محمد الشهراني", "name_en": "Mohammed Alshahrani", "role": "Frontend Developer",
      "items": ["تصميم واجهة الموقع", "بناء لوحة التحكم وصفحات التصنيفات والمهام", "HTML وCSS وJavaScript", "تحسين تجربة المستخدم"]},
-    {"slug": "ayed", "name": "عائض القحطاني", "role": "Backend & Data Developer",
+    {"slug": "ayed", "name": "عائض القحطاني", "name_en": "Ayed Alqahtani", "role": "Backend & Data Developer",
      "items": ["تطوير Flask", "إدارة ملفات CSV وقاعدة البيانات", "حفظ واسترجاع البيانات", "ربط الواجهة بالوظائف والاختبارات"]},
 ]
 
@@ -601,7 +803,9 @@ def team_photo(slug):
 
 @app.get("/developers")
 def developers():
-    team = [{**member, "photo": team_photo(member["slug"])} for member in TEAM]
+    english = current_lang() == "en"
+    team = [{**member, "name": member["name_en"] if english else member["name"],
+             "items": [_(item) for item in member["items"]], "photo": team_photo(member["slug"])} for member in TEAM]
     return render_template("developers.html", team=team)
 
 
@@ -612,18 +816,26 @@ def contact():
             return redirect(url_for("contact"))
         body = request.form.get("body", "").strip()
         name = " ".join(request.form.get("name", "").split())[:60]
+        raw_email = request.form.get("email", "").strip()
+        email = clean_email(raw_email)
         if len(body) < 5:
-            flash("اكتب رسالتك (5 أحرف على الأقل).", "error")
-            return render_template("contact.html", name=name, body=body)
-        store().add("messages", {
+            flash(_("اكتب رسالتك (5 أحرف على الأقل)."), "error")
+            return render_template("contact.html", name=name, body=body, email=raw_email)
+        if raw_email and not email:
+            flash(_("البريد الإلكتروني غير صحيح. صحّحه أو اتركه فارغًا."), "error")
+            return render_template("contact.html", name=name, body=body, email=raw_email)
+        message = store().add("messages", {
             "user_id": g.user["id"] if g.user else 0,
             "username": g.user["username"] if g.user else "",
-            "name": name, "body": body[:1000], "created_at": now_iso(),
+            "name": name, "email": email, "body": body[:1000], "created_at": now_iso(),
         })
         log_event("contact", body[:60])
-        flash("وصلتنا رسالتك، شكرًا لك!", "success")
+        message["emailed"] = send_contact_email(message)  # يرسلها لإيميل الموقع إذا كان مضبوطًا
+        if message["emailed"]:
+            store().update("messages", message["id"], emailed=True)
+        flash(_("وصلتنا رسالتك، شكرًا لك!"), "success")
         return redirect(url_for("contact"))
-    return render_template("contact.html", name="", body="")
+    return render_template("contact.html", name="", body="", email="")
 
 
 # ---------- الصفحة السرية: السجلات والإحصائيات ----------
@@ -693,7 +905,7 @@ def admin_login(token):
         log_event("admin_login", username.strip()[:20])
         return redirect(url_for("admin"))
     log_event("admin_login_failed", username.strip()[:20])
-    flash("اسم المشرف أو كلمة المرور غير صحيحة.", "error")
+    flash(_("اسم المشرف أو كلمة المرور غير صحيحة."), "error")
     return render_template("admin_login.html", token=token, username=username.strip()[:20]), 401
 
 
@@ -712,22 +924,22 @@ def admin(token=None):
     for entry in logs:
         entry["local"] = to_local(entry["created_at"])
     logs = [e for e in logs if e["local"]]
-    week_start = today - timedelta(days=6)
+    week_from = today - timedelta(days=6)
     done_tasks = sum(t["done"] for t in tasks)
     user_moments = [to_local(u["created_at"]) for u in users]
 
     kpis = [
-        ("المستخدمون", len(users), f"+{sum(1 for m in user_moments if m and m.date() >= week_start)} هذا الأسبوع"),
-        ("المهام", len(tasks), f"{done_tasks} منجزة"),
-        ("نسبة الإنجاز", f"{percent(done_tasks, len(tasks))}%", "من كل المهام"),
-        ("أحداث اليوم", sum(1 for e in logs if e["local"].date() == today), f"{len(logs)} حدث إجمالًا"),
-        ("نشطون هذا الأسبوع", len({e["user_id"] for e in logs if e["user_id"] and e["local"].date() >= week_start}), "مستخدم سجّل نشاطًا"),
-        ("الرسائل", len(messages), "من صفحة تواصل معنا"),
+        (_("المستخدمون"), len(users), _("+{n} هذا الأسبوع", n=sum(1 for m in user_moments if m and m.date() >= week_from))),
+        (_("المهام"), len(tasks), _("{n} منجزة", n=done_tasks)),
+        (_("نسبة الإنجاز"), f"{percent(done_tasks, len(tasks))}%", _("من كل المهام")),
+        (_("أحداث اليوم"), sum(1 for e in logs if e["local"].date() == today), _("{n} حدث إجمالًا", n=len(logs))),
+        (_("نشطون هذا الأسبوع"), len({e["user_id"] for e in logs if e["user_id"] and e["local"].date() >= week_from}), _("مستخدم سجّل نشاطًا")),
+        (_("الرسائل"), len(messages), _("من صفحة تواصل معنا")),
     ]
 
     by_action = Counter(e["action"] for e in logs)
     top_action = max(by_action.values(), default=0)
-    actions = [{"name": ACTIONS.get(a, (a,))[0], "count": c, "width": percent(c, top_action)}
+    actions = [{"name": _(ACTIONS.get(a, (a,))[0]), "count": c, "width": percent(c, top_action)}
                for a, c in by_action.most_common()]
 
     per_user = Counter(e["username"] for e in logs if e["username"])
@@ -755,7 +967,7 @@ def admin(token=None):
     rows = []
     for e in reversed(filtered[-limit:]):
         rows.append({**e, "when": f"{day_label(e['local'].date(), today)} {time_label(e['local'])}",
-                     "label": ACTIONS.get(e["action"], (e["action"], "edit"))[0],
+                     "label": _(ACTIONS.get(e["action"], (e["action"], "edit"))[0]),
                      "kind": ACTIONS.get(e["action"], ("", "edit"))[1]})
 
     inbox = []
@@ -765,14 +977,17 @@ def admin(token=None):
 
     chart = daily_counts([e["local"] for e in logs], today)
     summary_text = (
-        f"إحصائيات StudyFlow — {day_label(today, today)} {today.isoformat()}\n"
-        f"المستخدمون: {len(users)}\nالمهام: {len(tasks)} (منجزة {done_tasks}، نسبة {percent(done_tasks, len(tasks))}%)\n"
-        f"الأحداث في آخر 14 يومًا: {sum(c['count'] for c in chart)}\nرسائل التواصل: {len(messages)}"
+        _("إحصائيات StudyFlow — {date}", date=today.isoformat()) + "\n"
+        + _("المستخدمون: {n}", n=len(users)) + "\n"
+        + _("المهام: {total} (منجزة {done}، نسبة {pct}%)", total=len(tasks), done=done_tasks,
+            pct=percent(done_tasks, len(tasks))) + "\n"
+        + _("الأحداث في آخر 14 يومًا: {n}", n=sum(c["count"] for c in chart)) + "\n"
+        + _("رسائل التواصل: {n}", n=len(messages))
     )
     return render_template(
         "admin.html", kpis=kpis, chart=chart, actions=actions, top_users=top_users,
         rows=rows, total_rows=len(filtered), show_all=show_all, inbox=inbox, summary_text=summary_text,
-        usernames=sorted(per_user), action_names={k: v[0] for k, v in ACTIONS.items()},
+        usernames=sorted(per_user), action_names={k: _(v[0]) for k, v in ACTIONS.items()},
         f_user=f_user, f_action=f_action,
     )
 
@@ -786,11 +1001,11 @@ def admin_logs_csv(token=None):
         return gate
     out = io.StringIO()
     writer = csv.writer(out)
-    writer.writerow(["id", "الوقت (الرياض)", "المستخدم", "الحدث", "التفاصيل"])
+    writer.writerow(["id", _("الوقت (الرياض)"), _("المستخدم"), _("الحدث"), _("التفاصيل")])
     for e in store().all("logs"):
         moment = to_local(e["created_at"])
         writer.writerow([e["id"], moment.strftime("%Y-%m-%d %H:%M") if moment else "", e["username"],
-                         ACTIONS.get(e["action"], (e["action"],))[0], e["detail"]])
+                         _(ACTIONS.get(e["action"], (e["action"],))[0]), e["detail"]])
     data = "﻿" + out.getvalue()  # BOM حتى يفتحه Excel بالعربي صحيح
     return Response(data, mimetype="text/csv",
                     headers={"Content-Disposition": "attachment; filename=studyflow-logs.csv"})
@@ -807,12 +1022,12 @@ def no_index_admin(response):
 
 @app.errorhandler(404)
 def not_found(error):
-    return render_template("error.html", code=404, message="الصفحة غير موجودة."), 404
+    return render_template("error.html", code=404, message=_("الصفحة غير موجودة.")), 404
 
 
 @app.errorhandler(400)
 def bad_request(error):
-    return render_template("error.html", code=400, message=getattr(error, "description", "طلب غير صالح.")), 400
+    return render_template("error.html", code=400, message=getattr(error, "description", None) or _("طلب غير صالح.")), 400
 
 
 if __name__ == "__main__":

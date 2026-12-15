@@ -1,0 +1,92 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ _('نظّم يومك، وادخل في الـ Flow') }}{% endblock %}
+{% block meta %}<meta name="description" content="{{ _('StudyFlow: رتّب مهامك، خطّط أسبوعك بالساعة، وركّز بمؤقت بومودورو. مجاني.') }}">{% endblock %}
+{% block body_class %}landing-page{% endblock %}
+
+{% block head %}
+<script type="importmap">
+  { "imports": { "three": "{{ url_for('static', filename='vendor/three.module.min.js') }}" } }
+</script>
+{% endblock %}
+
+{% block layout %}
+{% set chapters = [
+  ('01', _('الفوضى'), _('مهام في كل مكان.'), _('واجبات، مشاريع، مواعيد، أهداف… كلها طايرة في راسك. وكل ما تحاول تمسك وحدة تطيح الثانية.')),
+  ('02', _('رتّب'), _('كل مهمة في مكانها.'), _('صنّف مهامك بألوان ومجموعات: دراسة، شغل، شخصي. فجأة صار للفوضى شكل.')),
+  ('03', _('خطّط'), _('أسبوعك بالساعة.'), _('حط لكل مهمة يوم ووقت ومدة، وشوف أسبوعك كامل في جدول واحد.')),
+  ('04', _('ركّز'), _('25 دقيقة. شي واحد بس.'), _('مؤقت تركيز يخليك مع مهمة وحدة، ويحفظ كل جلسة تكملها.')),
+  ('05', _('أنجز'), _('وشوف نفسك تتقدم.'), _('كل مهمة تخلصها تعبّي شريط إنجازك، وسجلك يحفظ كل خطوة.')),
+] %}
+
+<div class="scene-wrap" aria-hidden="true">
+  <canvas id="scene" class="scene"></canvas>
+  <div class="scene-fallback"></div>
+</div>
+
+<header class="landing-bar">
+  <a class="brand" href="{{ url_for('dashboard') }}">
+    <img src="{{ url_for('static', filename='img/logo.svg') }}" alt="" width="34" height="34">
+    <span>Study<b>Flow</b></span>
+  </a>
+  <nav class="landing-actions" aria-label="{{ _('الحساب') }}">
+    {{ lang_switch }}
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('login') }}">{{ _('تسجيل الدخول') }}</a>
+    <a class="btn btn-primary btn-sm" href="{{ url_for('register') }}">{{ _('ابدأ مجانًا') }}</a>
+  </nav>
+</header>
+
+<div class="story-progress" aria-hidden="true"><span id="story-progress"></span></div>
+<ol class="story-dots" aria-hidden="true">
+  <li data-dot="0"></li>{% for c in chapters %}<li data-dot="{{ loop.index }}"></li>{% endfor %}<li data-dot="{{ chapters|length + 1 }}"></li>
+</ol>
+
+<main class="story" id="story">
+  {% include '_flashes.html' %}
+
+  <section class="chapter chapter-hero" data-chapter="0">
+    <div class="chapter-copy">
+      <p class="eyebrow">{{ _('مخطط مهامك الذكي') }}</p>
+      <h1 class="hero-title">{{ _('نظّم يومك.') }}<br><span class="mark">{{ _('وادخل في الـ') }}<bdi>Flow</bdi>.</span></h1>
+      <p class="hero-sub">{{ _('مهام، جدول أسبوعي، ومؤقت تركيز. كل اللي تحتاجه عشان تخلص شغلك بدون توتر.') }}</p>
+      <div class="hero-cta">
+        <a class="btn btn-primary btn-lg" href="{{ url_for('register') }}">{{ _('أنشئ حسابك مجانًا') }}</a>
+        <a class="btn btn-ghost btn-lg" href="#chapter-1">{{ _('شوف القصة') }}</a>
+      </div>
+    </div>
+    <p class="scroll-hint"><span aria-hidden="true"></span>{{ _('مرّر للأسفل') }}</p>
+  </section>
+
+  {% for num, title, line, body in chapters %}
+    <section class="chapter" id="chapter-{{ loop.index }}" data-chapter="{{ loop.index }}">
+      <div class="chapter-copy">
+        <p class="chapter-num" aria-hidden="true">{{ num }}</p>
+        <p class="eyebrow">{{ title }}</p>
+        <h2 class="chapter-title">{{ line }}</h2>
+        <p class="chapter-body">{{ body }}</p>
+      </div>
+    </section>
+  {% endfor %}
+
+  <section class="chapter chapter-final" data-chapter="{{ chapters|length + 1 }}">
+    <div class="chapter-copy">
+      <h2 class="chapter-title">{{ _('جاهز تبدأ؟') }}</h2>
+      <p class="chapter-body">{{ _('مجاني، بالعربي والإنجليزي، ويشتغل على الجوال.') }}</p>
+      <div class="hero-cta">
+        <a class="btn btn-primary btn-lg" href="{{ url_for('register') }}">{{ _('أنشئ حسابك مجانًا') }}</a>
+        <a class="btn btn-ghost btn-lg" href="{{ url_for('login') }}">{{ _('عندي حساب') }}</a>
+      </div>
+      <ul class="feature-pills">
+        <li>{{ _('تصنيفات ومجموعات') }}</li><li>{{ _('جدول أسبوعي') }}</li><li>{{ _('مؤقت تركيز') }}</li>
+        <li>{{ _('سجل وإحصائيات') }}</li><li>{{ _('عربي / English') }}</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+{% include '_footer.html' %}
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="{{ url_for('static', filename='js/landing.js') }}"></script>
+{% endblock %}

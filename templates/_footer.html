@@ -1,0 +1,11 @@
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="{{ url_for('guide') }}">{{ _('دليل الاستخدام') }}</a>
+    <a href="{{ url_for('developers') }}">{{ _('المطورون') }}</a>
+    <a href="{{ url_for('contact') }}">{{ _('تواصل معنا') }}</a>
+  </div>
+  <p class="footer-note">
+    <img src="{{ url_for('static', filename='img/logo.svg') }}" alt="" width="20" height="20">
+    StudyFlow Team · 2026
+  </p>
+</footer>

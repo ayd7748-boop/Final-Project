@@ -1,17 +1,17 @@
 {% extends 'base.html' %}
 
 {% block meta %}<meta name="robots" content="noindex, nofollow">{% endblock %}
-{% block title %}لوحة المشرف{% endblock %}
+{% block title %}{{ _('لوحة المشرف') }}{% endblock %}
 
 {% block content %}
 <header class="page-head">
   <div>
-    <h1>لوحة المشرف</h1>
-    <p class="muted">صفحة خاصة: يفتحها فقط من عنده الرابط. لا تنشر الرابط.</p>
+    <h1>{{ _('لوحة المشرف') }}</h1>
+    <p class="muted">{{ _('صفحة خاصة: تحتاج الرابط وحساب المشرف. لا تنشر الرابط ولا كلمة المرور.') }}</p>
   </div>
   <div class="head-actions">
-    <button class="btn btn-ghost" type="button" data-copy="#summary-text">نسخ ملخص للمشاركة</button>
-    <a class="btn btn-primary" href="{{ url_for('admin_logs_csv') }}">تنزيل السجل CSV</a>
+    <button class="btn btn-ghost" type="button" data-copy="#summary-text">{{ _('نسخ ملخص للمشاركة') }}</button>
+    <a class="btn btn-primary" href="{{ url_for('admin_logs_csv') }}">{{ _('تنزيل السجل CSV') }}</a>
   </div>
 </header>
 <textarea id="summary-text" class="visually-hidden" readonly aria-hidden="true" tabindex="-1">{{ summary_text }}</textarea>
@@ -28,12 +28,12 @@
 
 <div class="split split-even">
   <section class="panel" aria-labelledby="daily-h">
-    <h2 id="daily-h" class="panel-title">الأحداث يوميًا · آخر 14 يومًا</h2>
+    <h2 id="daily-h" class="panel-title">{{ _('الأحداث يوميًا · آخر 14 يومًا') }}</h2>
     {% include '_bars.html' %}
   </section>
 
   <section class="panel" aria-labelledby="types-h">
-    <h2 id="types-h" class="panel-title">أنواع الأحداث</h2>
+    <h2 id="types-h" class="panel-title">{{ _('أنواع الأحداث') }}</h2>
     {% if actions %}
       <ul class="hbars">
         {% for a in actions %}
@@ -45,17 +45,17 @@
         {% endfor %}
       </ul>
     {% else %}
-      <p class="muted">لا توجد أحداث بعد.</p>
+      <p class="muted">{{ _('لا توجد أحداث بعد.') }}</p>
     {% endif %}
   </section>
 </div>
 
 <section class="panel" aria-labelledby="users-h">
-  <h2 id="users-h" class="panel-title">الأكثر نشاطًا</h2>
+  <h2 id="users-h" class="panel-title">{{ _('الأكثر نشاطًا') }}</h2>
   {% if top_users %}
     <div class="table-wrap">
       <table class="table">
-        <thead><tr><th>المستخدم</th><th>الأحداث</th><th>المهام</th><th>المنجزة</th><th>آخر نشاط</th></tr></thead>
+        <thead><tr><th>{{ _('المستخدم') }}</th><th>{{ _('الأحداث') }}</th><th>{{ _('المهام') }}</th><th>{{ _('المنجزة') }}</th><th>{{ _('آخر نشاط') }}</th></tr></thead>
         <tbody>
           {% for u in top_users %}
             <tr>
@@ -67,37 +67,37 @@
       </table>
     </div>
   {% else %}
-    <p class="muted">لا يوجد مستخدمون نشطون بعد.</p>
+    <p class="muted">{{ _('لا يوجد مستخدمون نشطون بعد.') }}</p>
   {% endif %}
 </section>
 
 <section class="panel" aria-labelledby="log-h" id="log">
   <div class="section-head">
-    <h2 id="log-h" class="panel-title">كل السجلات <span class="muted">({{ total_rows }})</span></h2>
+    <h2 id="log-h" class="panel-title">{{ _('كل السجلات') }} <span class="muted">({{ total_rows }})</span></h2>
   </div>
   <form class="toolbar" method="get" action="{{ url_for('admin') }}#log">
     <div class="field">
-      <label for="f-user">المستخدم</label>
+      <label for="f-user">{{ _('المستخدم') }}</label>
       <select id="f-user" name="user" data-autosubmit>
-        <option value="">الكل</option>
+        <option value="">{{ _('الكل') }}</option>
         {% for name in usernames %}<option value="{{ name }}" {% if name == f_user %}selected{% endif %}>{{ name }}</option>{% endfor %}
       </select>
     </div>
     <div class="field">
-      <label for="f-action">الحدث</label>
+      <label for="f-action">{{ _('الحدث') }}</label>
       <select id="f-action" name="action" data-autosubmit>
-        <option value="">الكل</option>
+        <option value="">{{ _('الكل') }}</option>
         {% for key, label in action_names.items() %}<option value="{{ key }}" {% if key == f_action %}selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
     </div>
-    <noscript><button class="btn btn-ghost" type="submit">تطبيق</button></noscript>
-    {% if f_user or f_action %}<a class="link" href="{{ url_for('admin') }}#log">إلغاء الفلترة</a>{% endif %}
+    <noscript><button class="btn btn-ghost" type="submit">{{ _('تطبيق') }}</button></noscript>
+    {% if f_user or f_action %}<a class="link" href="{{ url_for('admin') }}#log">{{ _('إلغاء الفلترة') }}</a>{% endif %}
   </form>
 
   {% if rows %}
     <div class="table-wrap">
       <table class="table">
-        <thead><tr><th>الوقت</th><th>المستخدم</th><th>الحدث</th><th>التفاصيل</th></tr></thead>
+        <thead><tr><th>{{ _('الوقت') }}</th><th>{{ _('المستخدم') }}</th><th>{{ _('الحدث') }}</th><th>{{ _('التفاصيل') }}</th></tr></thead>
         <tbody>
           {% for e in rows %}
             <tr>
@@ -112,29 +112,31 @@
     </div>
     {% if total_rows > rows|length %}
       <p class="table-more">
-        يظهر آخر {{ rows|length }} من {{ total_rows }} حدث.
-        {% if not show_all %}<a class="link" href="{{ url_for('admin', user=f_user or None, action=f_action or None, all=1) }}#log">عرض المزيد</a> أو{% endif %}
-        نزّل ملف CSV للسجل كاملًا.
+        {{ _('يظهر آخر {shown} من {total} حدث.', shown=rows|length, total=total_rows) }}
+        {% if not show_all %}<a class="link" href="{{ url_for('admin', user=f_user or None, action=f_action or None, all=1) }}#log">{{ _('عرض المزيد') }}</a> {{ _('أو') }}{% endif %}
+        {{ _('نزّل ملف CSV للسجل كاملًا.') }}
       </p>
     {% endif %}
   {% else %}
-    <p class="muted">لا توجد سجلات مطابقة.</p>
+    <p class="muted">{{ _('لا توجد سجلات مطابقة.') }}</p>
   {% endif %}
 </section>
 
 <section class="panel" aria-labelledby="inbox-h">
-  <h2 id="inbox-h" class="panel-title">رسائل تواصل معنا</h2>
+  <h2 id="inbox-h" class="panel-title">{{ _('رسائل تواصل معنا') }}</h2>
   {% if inbox %}
     <ul class="inbox">
       {% for m in inbox %}
         <li>
-          <p class="inbox-meta"><strong>{{ m.name or m.username or 'زائر' }}</strong>{% if m.username %} <span class="muted">(@{{ m.username }})</span>{% endif %} · <span class="muted">{{ m.when }}</span></p>
+          <p class="inbox-meta"><strong>{{ m.name or m.username or _('زائر') }}</strong>{% if m.username %} <span class="muted">(@{{ m.username }})</span>{% endif %} · <span class="muted">{{ m.when }}</span>
+            {% if m.email %} · <a class="link" href="mailto:{{ m.email }}" dir="ltr">{{ m.email }}</a>{% endif %}
+            {% if m.emailed %} · <span class="badge badge-mail">{{ _('انرسلت للإيميل') }}</span>{% endif %}</p>
           <p class="inbox-body">{{ m.body }}</p>
         </li>
       {% endfor %}
     </ul>
   {% else %}
-    <p class="muted">لا توجد رسائل بعد.</p>
+    <p class="muted">{{ _('لا توجد رسائل بعد.') }}</p>
   {% endif %}
 </section>
 {% endblock %}

@@ -1,12 +1,12 @@
 {% extends 'base.html' %}
 
-{% block title %}المطورون{% endblock %}
+{% block title %}{{ _('المطورون') }}{% endblock %}
 
 {% block content %}
 <header class="page-head">
   <div>
-    <h1>المطورون</h1>
-    <p class="muted">StudyFlow Team: ثلاثة أعضاء، هدفنا تطبيق ويب متكامل مبني بـ Python.</p>
+    <h1>{{ _('المطورون') }}</h1>
+    <p class="muted">{{ _('StudyFlow Team: ثلاثة أعضاء، هدفنا تطبيق ويب متكامل مبني بـ Python.') }}</p>
   </div>
 </header>
 
@@ -15,7 +15,7 @@
   {% for m in team %}
     <li class="member">
       {% if m.photo %}
-        <img class="member-photo" src="{{ url_for('static', filename=m.photo) }}" alt="صورة {{ m.name }}" width="96" height="96" loading="lazy">
+        <img class="member-photo" src="{{ url_for('static', filename=m.photo) }}" alt="{{ _('صورة {name}', name=m.name) }}" width="96" height="96" loading="lazy">
       {% else %}
         <span class="member-avatar" aria-hidden="true">{{ m.name[:1] }}</span>
       {% endif %}
@@ -27,9 +27,9 @@
 </ul>
 
 <section class="panel" aria-labelledby="stack-h">
-  <h2 id="stack-h" class="panel-title">التقنيات المستخدمة</h2>
+  <h2 id="stack-h" class="panel-title">{{ _('التقنيات المستخدمة') }}</h2>
   <ul class="stack">
-    <li>Python</li><li>Flask</li><li>HTML</li><li>CSS</li><li>JavaScript</li><li>CSV</li><li>PostgreSQL</li><li>Vercel</li>
+    <li>Python</li><li>Flask</li><li>HTML</li><li>CSS</li><li>JavaScript</li><li>Three.js</li><li>CSV</li><li>PostgreSQL</li><li>Vercel</li>
   </ul>
 </section>
 {% endblock %}

@@ -1,0 +1,102 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ _('مؤقت التركيز') }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>{{ _('مؤقت التركيز') }}</h1>
+    <p class="muted">{{ _('ركّز 25 دقيقة، وخذ 5 دقائق راحة. كل جلسة تكملها تنحفظ في سجلك.') }}</p>
+  </div>
+</header>
+
+<div class="focus-layout">
+  <section class="panel focus-card" id="focus" data-log-url="{{ url_for('log_focus') }}" aria-labelledby="focus-mode-label">
+    <div class="mode-tabs" role="tablist" aria-label="{{ _('نوع الجلسة') }}">
+      <button type="button" role="tab" class="mode-tab is-on" data-mode="focus" data-minutes="25" aria-selected="true">{{ _('تركيز') }}</button>
+      <button type="button" role="tab" class="mode-tab" data-mode="short" data-minutes="5" aria-selected="false">{{ _('استراحة قصيرة') }}</button>
+      <button type="button" role="tab" class="mode-tab" data-mode="long" data-minutes="15" aria-selected="false">{{ _('استراحة طويلة') }}</button>
+    </div>
+
+    <div class="dial-wrap">
+    <div class="dial" aria-hidden="true">
+      <svg viewBox="0 0 220 220">
+        <circle class="dial-track" cx="110" cy="110" r="96"></circle>
+        <circle class="dial-fill" id="dial-fill" cx="110" cy="110" r="96" pathLength="1000"></circle>
+      </svg>
+    </div>
+    <div class="dial-text">
+      <p class="dial-mode" id="focus-mode-label">{{ _('تركيز') }}</p>
+      <p class="dial-time" id="focus-time" role="timer" aria-live="off">25:00</p>
+      <p class="dial-round muted" id="focus-round"></p>
+    </div>
+    </div>
+
+    <div class="field focus-task">
+      <label for="focus-task">{{ _('وش بتسوي في هذي الجلسة؟') }}</label>
+      <select id="focus-task">
+        <option value="">{{ _('بدون مهمة محددة') }}</option>
+        {% for t in tasks %}<option value="{{ t.id }}" {% if t.id == chosen %}selected{% endif %}>{{ t.title }} · {{ t.subject }}</option>{% endfor %}
+      </select>
+    </div>
+
+    <div class="focus-actions">
+      <button class="btn btn-ghost" type="button" id="focus-reset">{{ _('إعادة') }}</button>
+      <button class="btn btn-primary btn-lg" type="button" id="focus-start">{{ _('ابدأ') }}</button>
+      <button class="btn btn-ghost" type="button" id="focus-skip">{{ _('تخطي') }}</button>
+    </div>
+
+    <details class="focus-settings">
+      <summary>{{ _('الإعدادات') }}</summary>
+      <div class="field-row field-row-3">
+        <div class="field">
+          <label for="set-focus">{{ _('التركيز (دقيقة)') }}</label>
+          <input id="set-focus" type="number" min="1" max="180" value="25" data-setting="focus">
+        </div>
+        <div class="field">
+          <label for="set-short">{{ _('استراحة قصيرة') }}</label>
+          <input id="set-short" type="number" min="1" max="60" value="5" data-setting="short">
+        </div>
+        <div class="field">
+          <label for="set-long">{{ _('استراحة طويلة') }}</label>
+          <input id="set-long" type="number" min="1" max="60" value="15" data-setting="long">
+        </div>
+      </div>
+      <label class="check-row"><input type="checkbox" id="set-sound" checked> {{ _('صوت تنبيه عند انتهاء الوقت') }}</label>
+      <label class="check-row"><input type="checkbox" id="set-auto"> {{ _('ابدأ الجلسة التالية تلقائيًا') }}</label>
+    </details>
+    <noscript><p class="hint">{{ _('المؤقت يحتاج JavaScript. فعّله في المتصفح.') }}</p></noscript>
+  </section>
+
+  <aside class="focus-side">
+    <dl class="stats stats-2">
+      <div><dt>{{ _('تركيز اليوم') }}</dt><dd><span id="today-minutes">{{ stats.today_minutes }}</span> <small class="unit">{{ _('د') }}</small></dd></div>
+      <div><dt>{{ _('جلسات اليوم') }}</dt><dd id="today-sessions">{{ stats.today_sessions }}</dd></div>
+      <div><dt>{{ _('آخر 7 أيام') }}</dt><dd>{{ stats.week_minutes }} <small class="unit">{{ _('د') }}</small></dd></div>
+      <div><dt>{{ _('كل الجلسات') }}</dt><dd>{{ stats.total_sessions }}</dd></div>
+    </dl>
+
+    <section class="panel" aria-labelledby="focus-chart-h">
+      <h2 id="focus-chart-h" class="panel-title">{{ _('دقائق التركيز في آخر 7 أيام') }}</h2>
+      {% include '_bars.html' %}
+    </section>
+
+    <section class="panel" aria-labelledby="recent-h">
+      <h2 id="recent-h" class="panel-title">{{ _('آخر الجلسات') }}</h2>
+      {% if recent %}
+        <ul class="recent-sessions">
+          {% for f in recent %}
+            <li>
+              <strong>{{ count_label(f.minutes, 'minute') }}</strong>
+              <span class="recent-title">{{ f.task_title or _('بدون مهمة محددة') }}</span>
+              <span class="muted nowrap">{{ f.day }} · {{ f.time }}</span>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="muted">{{ _('ما فيه جلسات بعد. اضغط «ابدأ» وركّز!') }}</p>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

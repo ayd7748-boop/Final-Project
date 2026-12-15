@@ -17,8 +17,14 @@ os.environ["ADMIN_TOKEN"] = "test-admin-token-1234567890"
 os.environ["ADMIN_USERNAME"] = "admin"
 os.environ["ADMIN_PASSWORD"] = "admin-pass-123"
 
+import re  # noqa: E402
+import smtplib  # noqa: E402
+
 import app as studyflow  # noqa: E402
+import i18n  # noqa: E402
+import mailer  # noqa: E402
 from storage import CSVStore, to_type  # noqa: E402
+from translations_en import EN  # noqa: E402
 
 
 def test_validators():
@@ -47,6 +53,31 @@ def test_cleaners():
     assert studyflow.clean_group("  دراسة   علمية ") == "دراسة علمية"
     assert studyflow.clean_group("") == studyflow.DEFAULT_GROUP
     assert len(studyflow.clean_group("x" * 100)) == 40
+    # الوقت والمدة (الجدول)
+    assert studyflow.clean_time("09:30") == "09:30"
+    assert studyflow.clean_time("23:59") == "23:59"                # حدّي: آخر دقيقة
+    assert studyflow.clean_time("24:00") == ""                     # خاطئ: ساعة غير موجودة
+    assert studyflow.clean_time("9:30") == "" and studyflow.clean_time(None) == ""
+    assert studyflow.clean_duration("45") == 45
+    assert studyflow.clean_duration("2") == 5                      # حدّي: أقل مدة 5 دقائق
+    assert studyflow.clean_duration("9999") == 600
+    assert studyflow.clean_duration("abc") == 0 and studyflow.clean_duration("-5") == 0
+    # مدة جلسة التركيز
+    assert studyflow.clean_focus_minutes("25") == 25
+    assert studyflow.clean_focus_minutes("1") == 1 and studyflow.clean_focus_minutes("180") == 180
+    assert studyflow.clean_focus_minutes("0") is None and studyflow.clean_focus_minutes("181") is None
+    assert studyflow.clean_focus_minutes("x") is None
+    # البريد
+    assert studyflow.clean_email(" a.b@mail.com ") == "a.b@mail.com"
+    assert studyflow.clean_email("not-an-email") == "" and studyflow.clean_email("") == ""
+    # بداية الأسبوع (الأحد) وترتيب المهام بالتاريخ ثم الوقت
+    assert studyflow.week_start(date(2026, 12, 15)) == date(2026, 12, 13)   # الثلاثاء -> الأحد
+    assert studyflow.week_start(date(2026, 12, 13)) == date(2026, 12, 13)   # حدّي: الأحد نفسه
+    assert studyflow.minutes_of("14:30") == 870
+    tasks = [{"due_date": "", "due_time": ""}, {"due_date": "2026-12-20", "due_time": "18:00"},
+             {"due_date": "2026-12-20", "due_time": "08:00"}, {"due_date": "2026-12-20", "due_time": ""}]
+    ordered = sorted(tasks, key=studyflow.task_sort_key)
+    assert [t["due_time"] for t in ordered] == ["08:00", "18:00", "", ""] and ordered[-1]["due_date"] == ""
 
 
 def test_percent_and_sorting():
@@ -83,6 +114,82 @@ def test_days():
     assert counts[-1]["height"] == 100 and counts[0]["height"] == 0
     assert studyflow.time_label(datetime(2026, 1, 1, 0, 5)) == "12:05 ص"
     assert studyflow.time_label(datetime(2026, 1, 1, 15, 30)) == "3:30 م"
+    weighted = studyflow.daily_counts(moments, today, days=3, weights=[25, 5, 10])
+    assert [c["count"] for c in weighted] == [0, 10, 30]           # دقائق التركيز بدل عدد الأحداث
+
+
+def test_i18n():
+    # كل نص داخل _() في القوالب و app.py له ترجمة إنجليزية
+    pattern = re.compile(r"""_\(\s*(['"])(.*?)(?<!\\)\1""", re.S)
+    files = [os.path.join("templates", f) for f in os.listdir("templates") if f.endswith(".html")] + ["app.py"]
+    keys = {m.group(2) for f in files for m in pattern.finditer(open(f, encoding="utf-8").read())}
+    keys |= {label for label, _kind in studyflow.ACTIONS.values()} | set(studyflow.MY_ACTIONS.values())
+    keys |= set(studyflow.SORTS.values()) | set(studyflow.JS_STRINGS) | {studyflow.DEFAULT_GROUP}
+    keys |= {item for member in studyflow.TEAM for item in member["items"]}
+    missing = sorted(k for k in keys if k not in EN)
+    assert not missing, f"نصوص بدون ترجمة: {missing}"
+    assert len(keys) > 300
+    # القيم مثل {name} موجودة في الترجمة بنفس الأسماء
+    for ar, en in EN.items():
+        assert set(re.findall(r"{(\w+)}", ar)) == set(re.findall(r"{(\w+)}", en)), ar
+
+    with studyflow.app.test_request_context("/"):
+        from flask import g
+        g.lang = "en"
+        assert i18n._("المهام") == "Tasks"
+        assert i18n._("أهلًا {name}", name="Sara") == "Hi Sara"
+        assert i18n._("نص بدون ترجمة") == "نص بدون ترجمة"          # بدون ترجمة: يرجع العربي
+        assert i18n.day_label(date(2026, 12, 1), date(2026, 12, 15)) == "1 Dec"
+        assert i18n.time_label(datetime(2026, 1, 1, 15, 30)) == "3:30 PM"
+        assert i18n.count_label(1) == "1 task" and i18n.count_label(3, "minute") == "3 minutes"
+        g.lang = "ar"
+        assert i18n._("المهام") == "المهام"
+        assert i18n.count_label(1) == "مهمة واحدة" and i18n.count_label(2) == "مهمتان"
+        assert i18n.count_label(5) == "5 مهام" and i18n.count_label(11) == "11 مهمة"
+    assert i18n.pick_lang("en") == "en"
+    assert i18n.pick_lang("fr") == "ar"                            # لغة غير مدعومة -> العربية
+    assert i18n.pick_lang(None) == "ar"
+
+
+def test_mailer():
+    message = {"name": "سارة", "username": "sara", "email": "sara@mail.com", "body": "اقتراح", "created_at": "x"}
+    saved = {k: os.environ.pop(k, None) for k in ("MAIL_USERNAME", "MAIL_PASSWORD", "MAIL_TO")}
+    try:
+        assert mailer.mail_settings() is None
+        assert mailer.send_contact_email(message) is False          # بدون إعداد: ما يرسل ولا يتعطل
+        os.environ["MAIL_USERNAME"] = "site@gmail.com"
+        os.environ["MAIL_PASSWORD"] = "abcd efgh ijkl mnop"
+        assert mailer.mail_settings() == ("site@gmail.com", "abcdefghijklmnop", "site@gmail.com")
+        email = mailer.build_contact_email(message, "site@gmail.com", "site@gmail.com")
+        assert email["Reply-To"] == "sara@mail.com" and "سارة" in email["Subject"]
+        assert "اقتراح" in email.get_content()
+
+        sent = []
+
+        class FakeSMTP:  # بدل Gmail الحقيقي
+            def __init__(self, *args, **kwargs): pass
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def login(self, user, password): sent.append(("login", user, password))
+            def send_message(self, msg): sent.append(("send", msg["To"]))
+
+        class BrokenSMTP(FakeSMTP):
+            def login(self, user, password): raise smtplib.SMTPAuthenticationError(535, b"bad")
+
+        real = smtplib.SMTP_SSL
+        try:
+            smtplib.SMTP_SSL = FakeSMTP
+            assert mailer.send_contact_email(message) is True
+            assert sent == [("login", "site@gmail.com", "abcdefghijklmnop"), ("send", "site@gmail.com")]
+            smtplib.SMTP_SSL = BrokenSMTP
+            assert mailer.send_contact_email(message) is False      # كلمة مرور غلط: يرجع False بدون خطأ
+        finally:
+            smtplib.SMTP_SSL = real
+    finally:
+        for k, v in saved.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
 
 
 def test_admin_token():
@@ -136,8 +243,22 @@ def post(client, url, **data):
 
 def test_full_flow():
     c = client_with_csrf()
-    assert c.get("/").status_code == 302                           # لازم تسجيل دخول
+    landing = c.get("/")                                            # الزائر يشوف صفحة التعريف
+    assert landing.status_code == 200 and 'id="scene"' in landing.get_data(as_text=True)
+    assert c.get("/tasks").status_code == 302                       # الصفحات الخاصة تحتاج دخول
+    assert c.get("/schedule").status_code == 302 and c.get("/focus").status_code == 302
     assert c.post("/register", data={"username": "x"}).status_code == 400  # بدون رمز CSRF
+
+    # تغيير اللغة
+    r = c.get("/lang/en?next=/guide")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/guide") and "lang=en" in r.headers["Set-Cookie"]
+    page = c.get("/guide").get_data(as_text=True)
+    assert 'lang="en" dir="ltr"' in page and "User guide" in page
+    assert "Organize your day." in c.get("/").get_data(as_text=True)
+    assert c.get("/lang/xx").status_code == 404
+    r = c.get("/lang/ar?next=//evil.com")
+    assert r.headers["Location"] == "/"                              # ما نحوّل لموقع خارجي
+    assert 'lang="ar" dir="rtl"' in c.get("/guide").get_data(as_text=True)
 
     r = post(c, "/register", username="tester", password="secret1", confirm="secret1")
     assert r.status_code == 302
@@ -157,6 +278,45 @@ def test_full_flow():
     post(c, "/tasks/add", title="مهمة لتصنيف غير موجود", subject="لا يوجد")  # تُرفض
     tasks = store.all("tasks", user_id=user["id"])
     assert len(tasks) == 1
+
+    # مهام بوقت للجدول
+    week_day = studyflow.week_start(studyflow.local_today()) + timedelta(days=2)
+    post(c, "/tasks/add", title="مذاكرة", subject="الرياضيات", due_date=week_day.isoformat(),
+         due_time="16:30", duration="90", priority="medium", next="/schedule")
+    post(c, "/tasks/add", title="وقت بدون تاريخ", subject="الرياضيات", due_time="10:00", duration="30")
+    timed = store.all("tasks", user_id=user["id"], title="مذاكرة")[0]
+    assert timed["due_time"] == "16:30" and timed["duration"] == 90
+    no_date = store.all("tasks", user_id=user["id"], title="وقت بدون تاريخ")[0]
+    assert no_date["due_time"] == "" and no_date["duration"] == 0    # الوقت يحتاج تاريخ
+    page = c.get("/schedule").get_data(as_text=True)
+    assert "مذاكرة" in page and "4:30 م" in page and "--top: 630" in page  # 16:30 - 6:00 = 630 دقيقة
+    other_week = (week_day + timedelta(days=7)).isoformat()
+    assert "مذاكرة" not in c.get(f"/schedule?week={other_week}").get_data(as_text=True)
+    assert c.get("/schedule?week=garbage").status_code == 200        # تاريخ غلط: هذا الأسبوع
+
+    # مؤقت التركيز
+    focus_page = c.get(f"/focus?task={timed['id']}").get_data(as_text=True)
+    assert f'value="{timed["id"]}" selected' in focus_page
+    r = c.post("/focus/log", data={"minutes": "25", "task_id": str(timed["id"])},
+               headers={"X-Requested-With": "fetch", "X-CSRF-Token": "t"})
+    assert r.status_code == 200 and r.get_json() == {"ok": True, "minutes": 25}
+    assert c.post("/focus/log", data={"minutes": "0"}, headers={"X-Requested-With": "fetch", "X-CSRF-Token": "t"}).status_code == 400
+    post(c, "/focus/log", minutes="10", task_id="99999")             # مهمة مو له: تنحفظ بدون مهمة
+    sessions = store.all("focus", user_id=user["id"])
+    assert [s["minutes"] for s in sessions] == [25, 10]
+    assert sessions[0]["task_title"] == "مذاكرة" and sessions[1]["task_id"] == 0
+    assert "35" in c.get("/").get_data(as_text=True)                 # تركيز اليوم في لوحة التحكم
+    assert "أنهيت جلسة تركيز" in c.get("/history").get_data(as_text=True)
+
+    # كل الصفحات تشتغل بالإنجليزي وبدون نص عربي من الواجهة
+    c.get("/lang/en")
+    for url in ("/", "/subjects", "/tasks", "/schedule", "/focus", "/history", "/guide", "/contact", "/developers"):
+        r = c.get(url)
+        assert r.status_code == 200, url
+        assert 'dir="ltr"' in r.get_data(as_text=True)
+    assert "Weekly schedule" in c.get("/schedule").get_data(as_text=True)
+    assert "4:30 PM" in c.get("/schedule").get_data(as_text=True)
+    c.get("/lang/ar")
 
     with c.session_transaction() as sess:
         sess["csrf"] = "t"
@@ -205,12 +365,18 @@ def test_full_flow():
 
     post(c, "/contact", body="اقتراح: وضع ليلي")
     assert len(store.all("messages")) == 1
+    r = post(c, "/contact", body="رسالة ثانية", email="غلط")             # بريد غلط: ترجع الصفحة بخطأ
+    assert r.status_code == 200 and len(store.all("messages")) == 1
+    post(c, "/contact", body="رسالة ثانية", email="me@mail.com")
+    saved = store.all("messages")[-1]
+    assert saved["email"] == "me@mail.com" and saved["emailed"] is False  # الإيميل مو مضبوط في الاختبار
     post(c, "/logout")
-    assert c.get("/").status_code == 302
+    assert 'id="scene"' in c.get("/").get_data(as_text=True)
 
 
 if __name__ == "__main__":
-    tests = [test_validators, test_cleaners, test_percent_and_sorting, test_days, test_admin_token, test_admin_login, test_csv_store, test_full_flow]
+    tests = [test_validators, test_cleaners, test_percent_and_sorting, test_days, test_i18n, test_mailer,
+             test_admin_token, test_admin_login, test_csv_store, test_full_flow]
     for test in tests:
         test()
         print("✓", test.__name__)

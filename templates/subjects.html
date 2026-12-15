@@ -1,89 +1,89 @@
 {% extends 'base.html' %}
 
-{% block title %}التصنيفات{% endblock %}
+{% block title %}{{ _('التصنيفات') }}{% endblock %}
 
 {% block content %}
 <header class="page-head">
   <div>
-    <h1>التصنيفات</h1>
-    <p class="muted">رتّب مهامك في تصنيفات (مادة، مشروع، عمل، رياضة…) واجمعها في مجموعات.</p>
+    <h1>{{ _('التصنيفات') }}</h1>
+    <p class="muted">{{ _('رتّب مهامك في تصنيفات (مادة، مشروع، عمل، رياضة…) واجمعها في مجموعات.') }}</p>
   </div>
 </header>
 
 <form class="inline-form js-validate-form" method="post" action="{{ url_for('add_subject') }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="field grow">
-    <label for="subject-name">اسم التصنيف</label>
-    <input id="subject-name" name="name" type="text" maxlength="40" required placeholder="مثال: الرياضيات أو مشروع التخرج" data-required="اكتب اسم التصنيف">
+    <label for="subject-name">{{ _('اسم التصنيف') }}</label>
+    <input id="subject-name" name="name" type="text" maxlength="40" required placeholder="{{ _('مثال: الرياضيات أو مشروع التخرج') }}" data-required="{{ _('اكتب اسم التصنيف') }}">
   </div>
   <div class="field">
-    <label for="subject-group">المجموعة</label>
-    <input id="subject-group" name="group" type="text" maxlength="40" list="group-options" placeholder="مثال: دراسة">
+    <label for="subject-group">{{ _('المجموعة') }}</label>
+    <input id="subject-group" name="group" type="text" maxlength="40" list="group-options" placeholder="{{ _('مثال: دراسة') }}">
   </div>
   <div class="field">
-    <label for="subject-color">اللون</label>
+    <label for="subject-color">{{ _('اللون') }}</label>
     <input id="subject-color" name="color" type="color" value="#3B5BDB">
   </div>
-  <button class="btn btn-primary" type="submit">إضافة تصنيف</button>
+  <button class="btn btn-primary" type="submit">{{ _('إضافة تصنيف') }}</button>
 </form>
 
 <datalist id="group-options">
   {% for name, count in groups %}<option value="{{ name }}">{% endfor %}
-  <option value="دراسة"><option value="عمل"><option value="شخصي"><option value="مشاريع">
+  <option value="{{ _('دراسة') }}"><option value="{{ _('عمل') }}"><option value="{{ _('شخصي') }}"><option value="{{ _('مشاريع') }}">
 </datalist>
 
 {% if total %}
   <div class="filter-bar">
-    <nav class="chips" aria-label="المجموعات">
+    <nav class="chips" aria-label="{{ _('المجموعات') }}">
       <a class="chip{{ ' is-on' if not current_group }}" href="{{ url_for('subjects', sort=sort) }}"
-         {% if not current_group %}aria-current="true"{% endif %}>الكل <span>{{ total }}</span></a>
+         {% if not current_group %}aria-current="true"{% endif %}>{{ _('الكل') }} <span>{{ total }}</span></a>
       {% for name, count in groups %}
         <a class="chip{{ ' is-on' if current_group == name }}" href="{{ url_for('subjects', group=name, sort=sort) }}"
-           {% if current_group == name %}aria-current="true"{% endif %}>{{ name }} <span>{{ count }}</span></a>
+           {% if current_group == name %}aria-current="true"{% endif %}>{{ name|group_label }} <span>{{ count }}</span></a>
       {% endfor %}
     </nav>
 
     <form class="sort-form" method="get" action="{{ url_for('subjects') }}">
       {% if current_group %}<input type="hidden" name="group" value="{{ current_group }}">{% endif %}
-      <label for="sort">ترتيب حسب</label>
+      <label for="sort">{{ _('ترتيب حسب') }}</label>
       <select id="sort" name="sort" data-autosubmit>
         {% for key, label in sorts.items() %}
           <option value="{{ key }}" {% if key == sort %}selected{% endif %}>{{ label }}</option>
         {% endfor %}
       </select>
-      <noscript><button class="btn btn-ghost" type="submit">تطبيق</button></noscript>
+      <noscript><button class="btn btn-ghost" type="submit">{{ _('تطبيق') }}</button></noscript>
     </form>
   </div>
 
   {% for group_name, items in sections %}
     <section class="group-section" aria-labelledby="g-{{ loop.index }}">
-      <h2 class="group-title" id="g-{{ loop.index }}">{{ group_name }} <span class="muted">{{ items|length }}</span></h2>
+      <h2 class="group-title" id="g-{{ loop.index }}">{{ group_name|group_label }} <span class="muted">{{ items|length }}</span></h2>
       <ul class="subject-grid">
         {% for s in items %}
           <li class="subject-card" style="--tag: {{ s.color }}">
             <h3>{{ s.name }}</h3>
             <p class="muted">
-              {% if s.task_count %}أنجزت {{ s.done_count }} من {{ s.task_count }} مهمة ({{ s.percent }}%){% else %}لا توجد مهام في هذا التصنيف{% endif %}
+              {% if s.task_count %}{{ _('أنجزت {done} من {total} مهمة ({pct}%)', done=s.done_count, total=s.task_count, pct=s.percent) }}{% else %}{{ _('لا توجد مهام في هذا التصنيف') }}{% endif %}
             </p>
             <span class="meter" aria-hidden="true"><span style="--p: {{ s.percent }}%"></span></span>
 
             <details class="move">
-              <summary>نقل لمجموعة أخرى</summary>
+              <summary>{{ _('نقل لمجموعة أخرى') }}</summary>
               <form class="move-form" method="post" action="{{ url_for('move_subject', subject_id=s.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <label class="visually-hidden" for="move-{{ s.id }}">المجموعة الجديدة لـ {{ s.name }}</label>
+                <label class="visually-hidden" for="move-{{ s.id }}">{{ _('المجموعة الجديدة لـ {name}', name=s.name) }}</label>
                 <input id="move-{{ s.id }}" name="group" type="text" maxlength="40" list="group-options" value="{{ s.group }}">
-                <button class="btn btn-ghost btn-sm" type="submit">حفظ</button>
+                <button class="btn btn-ghost btn-sm" type="submit">{{ _('حفظ') }}</button>
               </form>
             </details>
 
             <div class="card-actions">
-              <a class="link" href="{{ url_for('tasks', subject=s.name) }}">عرض المهام</a>
+              <a class="link" href="{{ url_for('tasks', subject=s.name) }}">{{ _('عرض المهام') }}</a>
               <form class="js-delete-form" method="post"
                     action="{{ url_for('delete_subject', subject_id=s.id) }}"
-                    data-confirm="حذف تصنيف «{{ s.name }}» وكل مهامه؟">
+                    data-confirm="{{ _('حذف تصنيف «{name}» وكل مهامه؟', name=s.name) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button class="link link-danger" type="submit">حذف</button>
+                <button class="link link-danger" type="submit">{{ _('حذف') }}</button>
               </form>
             </div>
           </li>
@@ -92,6 +92,6 @@
     </section>
   {% endfor %}
 {% else %}
-  <p class="empty">لا توجد تصنيفات بعد. اكتب اسم التصنيف ومجموعته في الأعلى واضغط «إضافة تصنيف».</p>
+  <p class="empty">{{ _('لا توجد تصنيفات بعد. اكتب اسم التصنيف ومجموعته في الأعلى واضغط «إضافة تصنيف».') }}</p>
 {% endif %}
 {% endblock %}

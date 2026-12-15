@@ -19,10 +19,15 @@ TABLES = {
     "subjects": {"id": int, "user_id": int, "name": str, "color": str, "group": str, "created_at": str},
     "tasks": {
         "id": int, "user_id": int, "title": str, "subject": str, "due_date": str,
+        "due_time": str, "duration": int,  # وقت المهمة (HH:MM) ومدتها بالدقائق، للجدول
         "priority": str, "done": bool, "created_at": str, "done_at": str,
     },
     "logs": {"id": int, "user_id": int, "username": str, "action": str, "detail": str, "created_at": str},
-    "messages": {"id": int, "user_id": int, "username": str, "name": str, "body": str, "created_at": str},
+    "messages": {
+        "id": int, "user_id": int, "username": str, "name": str, "email": str, "body": str,
+        "created_at": str, "emailed": bool,
+    },
+    "focus": {"id": int, "user_id": int, "task_id": int, "task_title": str, "minutes": int, "created_at": str},
     "settings": {"id": int, "key": str, "value": str},
 }
 

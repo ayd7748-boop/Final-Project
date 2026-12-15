@@ -1,30 +1,30 @@
 {% extends 'base.html' %}
 
-{% block title %}السجل{% endblock %}
+{% block title %}{{ _('السجل') }}{% endblock %}
 
 {% block content %}
 <header class="page-head">
   <div>
-    <h1>السجل</h1>
-    <p class="muted">كل خطوة سويتها، وكل مهمة أنجزتها.</p>
+    <h1>{{ _('السجل') }}</h1>
+    <p class="muted">{{ _('كل خطوة سويتها، وكل مهمة أنجزتها.') }}</p>
   </div>
 </header>
 
 <dl class="stats stats-4">
-  <div><dt>مهام منجزة</dt><dd>{{ summary.done_total }}</dd></div>
-  <div><dt>آخر 7 أيام</dt><dd>{{ summary.done_week }}</dd></div>
-  <div><dt>أيام متتالية</dt><dd>{{ summary.streak }}{% if summary.streak %} <span class="flame" aria-hidden="true">🔥</span>{% endif %}</dd></div>
-  <div><dt>كل الأحداث</dt><dd>{{ summary.actions }}</dd></div>
+  <div><dt>{{ _('مهام منجزة') }}</dt><dd>{{ summary.done_total }}</dd></div>
+  <div><dt>{{ _('آخر 7 أيام') }}</dt><dd>{{ summary.done_week }}</dd></div>
+  <div><dt>{{ _('أيام متتالية') }}</dt><dd>{{ summary.streak }}{% if summary.streak %} <span class="flame" aria-hidden="true">🔥</span>{% endif %}</dd></div>
+  <div><dt>{{ _('كل الأحداث') }}</dt><dd>{{ summary.actions }}</dd></div>
 </dl>
 
 <section class="panel" aria-labelledby="chart-h">
-  <h2 id="chart-h" class="panel-title">إنجازك في آخر 14 يومًا</h2>
+  <h2 id="chart-h" class="panel-title">{{ _('إنجازك في آخر 14 يومًا') }}</h2>
   {% include '_bars.html' %}
 </section>
 
-<nav class="tabs" aria-label="أقسام السجل">
-  <a href="{{ url_for('history') }}" class="tab{{ ' is-on' if tab == 'activity' }}" {% if tab == 'activity' %}aria-current="page"{% endif %}>النشاط</a>
-  <a href="{{ url_for('history', tab='done') }}" class="tab{{ ' is-on' if tab == 'done' }}" {% if tab == 'done' %}aria-current="page"{% endif %}>المهام المنجزة</a>
+<nav class="tabs" aria-label="{{ _('أقسام السجل') }}">
+  <a href="{{ url_for('history') }}" class="tab{{ ' is-on' if tab == 'activity' }}" {% if tab == 'activity' %}aria-current="page"{% endif %}>{{ _('النشاط') }}</a>
+  <a href="{{ url_for('history', tab='done') }}" class="tab{{ ' is-on' if tab == 'done' }}" {% if tab == 'done' %}aria-current="page"{% endif %}>{{ _('المهام المنجزة') }}</a>
 </nav>
 
 {% if tab == 'activity' %}
@@ -44,13 +44,13 @@
       </section>
     {% endfor %}
   {% else %}
-    <p class="empty">ما فيه نشاط بعد. أضف تصنيفًا أو مهمة وبيظهر هنا.</p>
+    <p class="empty">{{ _('ما فيه نشاط بعد. أضف تصنيفًا أو مهمة وبيظهر هنا.') }}</p>
   {% endif %}
 {% else %}
   {% if done_days %}
     {% for label, items in done_days %}
       <section class="day">
-        <h3 class="day-title">{{ label }} {% set n = items|length %}<span class="muted">· {{ 'مهمة واحدة' if n == 1 else 'مهمتان' if n == 2 else (n ~ ' مهام') if n <= 10 else (n ~ ' مهمة') }}</span></h3>
+        <h3 class="day-title">{{ label }} <span class="muted">· {{ count_label(items|length) }}</span></h3>
         <ul class="done-list">
           {% for t in items %}
             <li>
@@ -64,7 +64,7 @@
       </section>
     {% endfor %}
   {% else %}
-    <p class="empty">ما أنجزت مهام بعد. <a class="link" href="{{ url_for('tasks') }}">روح لمهامك</a> وأنجز أول وحدة!</p>
+    <p class="empty">{{ _('ما أنجزت مهام بعد.') }} <a class="link" href="{{ url_for('tasks') }}">{{ _('روح لمهامك') }}</a> {{ _('وأنجز أول وحدة!') }}</p>
   {% endif %}
 {% endif %}
 {% endblock %}

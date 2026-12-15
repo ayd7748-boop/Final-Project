@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% from '_macros.html' import task_item %}
 
-{% block title %}لوحة التحكم{% endblock %}
+{% block title %}{{ _('لوحة التحكم') }}{% endblock %}
 
 {% block content %}
 {# أرقام آمنة حتى لو لم يرسلها الـ Backend #}
@@ -12,42 +12,65 @@
 
 {# قاموس الألوان: اسم التصنيف ← لونه #}
 {% set colors = {} %}
-{% for s in subjects %}{% set _ = colors.update({s.name: s.color}) %}{% endfor %}
+{% for s in subjects %}{% set _x = colors.update({s.name: s.color}) %}{% endfor %}
 
 <header class="page-head">
   <div>
-    <h1>أهلًا {{ g.user.username }}</h1>
+    <h1>{{ _('أهلًا {name}', name=g.user.username) }}</h1>
     <p class="muted" id="today-label"></p>
   </div>
-  <a class="btn btn-primary" href="{{ url_for('tasks', new=1) }}">مهمة جديدة</a>
+  <div class="head-actions">
+    <a class="btn btn-ghost" href="{{ url_for('focus') }}">{{ _('ابدأ جلسة تركيز') }}</a>
+    <a class="btn btn-primary" href="{{ url_for('tasks', new=1) }}">{{ _('مهمة جديدة') }}</a>
+  </div>
 </header>
 
-<section class="hero" aria-label="تقدمك">
+<section class="hero" aria-label="{{ _('تقدمك') }}">
   <p class="hero-line">
     {% if total %}
-      أنجزت <strong data-stat="done">{{ done }}</strong> من <strong data-stat="total">{{ total }}</strong> مهمة
+      {{ _('أنجزت') }} <strong data-stat="done">{{ done }}</strong> {{ _('من') }} <strong data-stat="total">{{ total }}</strong> {{ _('مهمة') }}
       (<span data-stat="percent">{{ percent }}</span>%)
     {% else %}
-      لا توجد مهام بعد. أضف أول مهمة لتبدأ.
+      {{ _('لا توجد مهام بعد. أضف أول مهمة لتبدأ.') }}
     {% endif %}
   </p>
-  <div class="progress" role="progressbar" aria-label="نسبة إنجاز المهام"
+  <div class="progress" role="progressbar" aria-label="{{ _('نسبة إنجاز المهام') }}"
        aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ percent }}">
     <span class="progress-fill" id="hero-fill" style="--p: {{ percent }}%"></span>
   </div>
 </section>
 
-<dl class="stats">
-  <div><dt>التصنيفات</dt><dd>{{ stats.subjects or subjects|length }}</dd></div>
-  <div><dt>متبقية</dt><dd data-stat="pending">{{ pending }}</dd></div>
-  <div><dt>مكتملة</dt><dd data-stat="done">{{ done }}</dd></div>
+<dl class="stats stats-4">
+  <div><dt>{{ _('التصنيفات') }}</dt><dd>{{ stats.subjects or subjects|length }}</dd></div>
+  <div><dt>{{ _('متبقية') }}</dt><dd data-stat="pending">{{ pending }}</dd></div>
+  <div><dt>{{ _('مكتملة') }}</dt><dd data-stat="done">{{ done }}</dd></div>
+  <div><dt>{{ _('تركيز اليوم') }}</dt><dd>{{ focus_today }} <small class="unit">{{ _('د') }}</small></dd></div>
 </dl>
+
+{% if today_plan %}
+  <section class="panel today-plan" aria-labelledby="plan-h">
+    <div class="section-head">
+      <h2 id="plan-h" class="panel-title">{{ _('خطة اليوم') }}</h2>
+      <a class="link" href="{{ url_for('schedule') }}">{{ _('الجدول كامل') }}</a>
+    </div>
+    <ol class="plan-list">
+      {% for t in today_plan %}
+        <li class="{{ 'is-done' if t.done }}" style="--tag: {{ colors.get(t.subject, '#8A94A6') }}">
+          <time datetime="{{ t.due_time }}">{{ clock_label(t.due_time) }}</time>
+          <span class="plan-title">{{ t.title }}</span>
+          {% if t.duration %}<span class="muted">{{ count_label(t.duration, 'minute') }}</span>{% endif %}
+          {% if not t.done %}<a class="link" href="{{ url_for('focus', task=t.id) }}">{{ _('ركّز عليها') }}</a>{% endif %}
+        </li>
+      {% endfor %}
+    </ol>
+  </section>
+{% endif %}
 
 <div class="split">
   <section aria-labelledby="upcoming-h">
     <div class="section-head">
-      <h2 id="upcoming-h">المهام القادمة</h2>
-      <a class="link" href="{{ url_for('tasks') }}">كل المهام</a>
+      <h2 id="upcoming-h">{{ _('المهام القادمة') }}</h2>
+      <a class="link" href="{{ url_for('tasks') }}">{{ _('كل المهام') }}</a>
     </div>
 
     {% if upcoming_tasks %}
@@ -55,14 +78,14 @@
         {% for t in upcoming_tasks %}{{ task_item(t, colors) }}{% endfor %}
       </ul>
     {% else %}
-      <p class="empty">لا توجد مهام قادمة. <a class="link" href="{{ url_for('tasks', new=1) }}">أضف مهمة</a> لتظهر هنا.</p>
+      <p class="empty">{{ _('لا توجد مهام قادمة.') }} <a class="link" href="{{ url_for('tasks', new=1) }}">{{ _('أضف مهمة') }}</a> {{ _('لتظهر هنا.') }}</p>
     {% endif %}
   </section>
 
   <section aria-labelledby="subjects-h">
     <div class="section-head">
-      <h2 id="subjects-h">تصنيفاتك</h2>
-      <a class="link" href="{{ url_for('subjects') }}">إدارة التصنيفات</a>
+      <h2 id="subjects-h">{{ _('تصنيفاتك') }}</h2>
+      <a class="link" href="{{ url_for('subjects') }}">{{ _('إدارة التصنيفات') }}</a>
     </div>
 
     {% if subjects %}
@@ -81,7 +104,7 @@
         {% endfor %}
       </ul>
     {% else %}
-      <p class="empty">لم تضف أي تصنيف بعد. <a class="link" href="{{ url_for('subjects') }}">أضف تصنيفك الأول</a>.</p>
+      <p class="empty">{{ _('لم تضف أي تصنيف بعد.') }} <a class="link" href="{{ url_for('subjects') }}">{{ _('أضف تصنيفك الأول') }}</a>.</p>
     {% endif %}
   </section>
 </div>

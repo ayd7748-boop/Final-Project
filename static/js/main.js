@@ -9,6 +9,14 @@
 const $  = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 
+/* ---------- 0) اللغة ---------- */
+// الصفحة ترسل النصوص مترجمة في window.SF_I18N. t('اليوم') -> 'Today' بالإنجليزي.
+const LANG = document.documentElement.lang || 'ar';
+function t(text, values = {}) {
+  const out = (window.SF_I18N && window.SF_I18N[text]) || text;
+  return out.replace(/\{(\w+)\}/g, (_, key) => (key in values ? values[key] : `{${key}}`));
+}
+
 /* ---------- 1) التواريخ ---------- */
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -27,7 +35,7 @@ function parseISO(text) {
 
 function formatDate(date, options) {
   try {
-    return date.toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', options);
+    return date.toLocaleDateString(LANG === 'en' ? 'en-GB' : 'ar-SA-u-ca-gregory-nu-latn', options);
   } catch (err) {
     return date.toDateString();
   }
@@ -37,9 +45,9 @@ function formatDate(date, options) {
 function describeDue(text) {
   const date = parseISO(text);
   const diff = Math.round((date - todayStart()) / DAY_MS);
-  if (diff === 0) return 'اليوم';
-  if (diff === 1) return 'غدًا';
-  if (diff === -1) return 'أمس';
+  if (diff === 0) return t('اليوم');
+  if (diff === 1) return t('غدًا');
+  if (diff === -1) return t('أمس');
   return formatDate(date, { day: 'numeric', month: 'long' });
 }
 
@@ -53,7 +61,7 @@ function refreshDueDates() {
     const isDone = task.dataset.done === 'true';
     const overdue = !isDone && parseISO(due) < todayStart();
 
-    label.textContent = (overdue ? 'متأخرة: ' : '') + describeDue(due);
+    label.textContent = (overdue ? t('متأخرة: ') : '') + describeDue(due);
     label.classList.toggle('overdue', overdue);
   });
 }
@@ -116,8 +124,8 @@ function applyFilters() {
 
   const counter = $('#task-count');
   if (counter) {
-    let line = `${done} من ${tasks.length} مكتملة`;
-    if (visible !== tasks.length) line += `، المعروض ${visible}`;
+    let line = t('{done} من {total} مكتملة', { done, total: tasks.length });
+    if (visible !== tasks.length) line += t('، المعروض {shown}', { shown: visible });
     counter.textContent = line;
   }
 }
@@ -197,7 +205,7 @@ function initForms() {
     }
 
     if (form.matches('.js-delete-form')) {
-      const message = form.dataset.confirm || 'هل أنت متأكد من الحذف؟';
+      const message = form.dataset.confirm || t('هل أنت متأكد من الحذف؟');
       if (!window.confirm(message)) event.preventDefault();
       return;
     }
@@ -254,13 +262,195 @@ function initCopyButtons() {
       const original = button.textContent;
       try {
         await navigator.clipboard.writeText(text);
-        button.textContent = 'تم النسخ ✓';
+        button.textContent = t('تم النسخ ✓');
       } catch (err) {
-        window.prompt('انسخ الملخص:', text);
+        window.prompt(t('انسخ الملخص:'), text);
       }
       setTimeout(() => (button.textContent = original), 2000);
     });
   });
+}
+
+/* ---------- 10) مؤقت التركيز (بومودورو) ---------- */
+// الوقت يُحسب من ساعة الجهاز (مو بعدّ الثواني)، فيبقى دقيق حتى لو انتقلت لتبويب ثاني.
+function initFocusTimer() {
+  const root = $('#focus');
+  if (!root) return;
+
+  const KEY = 'studyflow-focus-settings';
+  const tabs = $$('.mode-tab', root);
+  const timeLabel = $('#focus-time');
+  const modeLabel = $('#focus-mode-label');
+  const roundLabel = $('#focus-round');
+  const startBtn = $('#focus-start');
+  const fill = $('#dial-fill');
+  const taskSelect = $('#focus-task');
+  const names = { focus: t('تركيز'), short: t('استراحة قصيرة'), long: t('استراحة طويلة') };
+
+  // الإعدادات تنحفظ في المتصفح
+  let settings = { focus: 25, short: 5, long: 15, sound: true, auto: false };
+  try { settings = { ...settings, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (err) { /* بدون حفظ */ }
+  const saveSettings = () => { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch (err) { /* تجاهل */ } };
+
+  let mode = 'focus';
+  let total = settings.focus * 60;   // طول الجلسة بالثواني
+  let remaining = total;
+  let endsAt = null;                 // وقت الانتهاء (ms) أثناء التشغيل
+  let ticker = null;
+  let rounds = 0;                    // عدد جلسات التركيز المكتملة في هذي الزيارة
+
+  const pad = (n) => String(n).padStart(2, '0');
+  const fmt = (s) => `${pad(Math.floor(s / 60))}:${pad(Math.floor(s % 60))}`;
+
+  function render() {
+    timeLabel.textContent = fmt(Math.ceil(remaining));
+    modeLabel.textContent = names[mode];
+    root.dataset.mode = mode;
+    fill.style.strokeDashoffset = String(1000 - (1000 * (total - remaining)) / total);
+    roundLabel.textContent = rounds ? `🍅 × ${rounds}` : '';
+    document.title = endsAt ? `${fmt(Math.ceil(remaining))} · ${names[mode]}` : t('StudyFlow · تركيز');
+  }
+
+  function setMode(next, keepRunning = false) {
+    mode = next;
+    total = Math.max(1, Number(settings[mode]) || 1) * 60;
+    remaining = total;
+    tabs.forEach((tab) => {
+      const on = tab.dataset.mode === mode;
+      tab.classList.toggle('is-on', on);
+      tab.setAttribute('aria-selected', String(on));
+    });
+    if (!keepRunning) stop();
+    render();
+  }
+
+  function stop() {
+    clearInterval(ticker);
+    ticker = null;
+    endsAt = null;
+    startBtn.textContent = remaining < total ? t('كمّل') : t('ابدأ');
+    root.classList.remove('is-running');
+  }
+
+  function run() {
+    endsAt = Date.now() + remaining * 1000;
+    startBtn.textContent = t('إيقاف مؤقت');
+    root.classList.add('is-running');
+    clearInterval(ticker);
+    ticker = setInterval(tick, 250);
+    tick();
+  }
+
+  function tick() {
+    remaining = Math.max(0, (endsAt - Date.now()) / 1000);
+    render();
+    if (remaining <= 0) finish();
+  }
+
+  function beep() {
+    if (!settings.sound) return;
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      [0, 0.35, 0.7].forEach((delay) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.frequency.value = 880;
+        gain.gain.setValueAtTime(0.0001, ctx.currentTime + delay);
+        gain.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + delay + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + delay + 0.3);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(ctx.currentTime + delay);
+        osc.stop(ctx.currentTime + delay + 0.32);
+      });
+    } catch (err) { /* بدون صوت */ }
+  }
+
+  function toast(text) {
+    const box = $('.flashes') || Object.assign(document.createElement('div'), { className: 'flashes' });
+    if (!box.isConnected) $('.content').prepend(box);
+    const p = Object.assign(document.createElement('p'), { className: 'flash flash-success', textContent: text });
+    box.append(p);
+    setTimeout(() => { p.classList.add('hide'); setTimeout(() => p.remove(), 300); }, 4500);
+  }
+
+  async function logSession(minutes) {
+    const body = new URLSearchParams({ minutes: String(minutes), task_id: taskSelect.value || '' });
+    try {
+      const response = await fetch(root.dataset.logUrl, {
+        method: 'POST',
+        headers: {
+          'X-Requested-With': 'fetch',
+          'X-CSRF-Token': ($('meta[name="csrf-token"]') || {}).content || '',
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body,
+      });
+      if (!response.ok) throw new Error('bad status');
+      const todayMinutes = $('#today-minutes');
+      const todaySessions = $('#today-sessions');
+      if (todayMinutes) todayMinutes.textContent = Number(todayMinutes.textContent) + minutes;
+      if (todaySessions) todaySessions.textContent = Number(todaySessions.textContent) + 1;
+      toast(t('تم حفظ الجلسة: {minutes} دقيقة', { minutes }));
+    } catch (err) {
+      toast(t('ما قدرنا نحفظ الجلسة. تأكد من الإنترنت.'));
+    }
+  }
+
+  function finish(skipped = false) {
+    const wasFocus = mode === 'focus';
+    const minutes = Math.round((total - remaining) / 60);
+    stop();
+    if (!skipped) beep();
+    if (wasFocus) {
+      if (minutes >= 1) logSession(minutes);
+      if (!skipped) {
+        rounds += 1;
+        toast(t('انتهت جلسة التركيز! خذ استراحة.'));
+      }
+      setMode(rounds && rounds % 4 === 0 ? 'long' : 'short');
+    } else {
+      if (!skipped) toast(t('انتهت الاستراحة. يلا نركز!'));
+      setMode('focus');
+    }
+    if (settings.auto && !skipped) run();
+  }
+
+  startBtn.addEventListener('click', () => (endsAt ? stop() : run()));
+  $('#focus-reset').addEventListener('click', () => setMode(mode));
+  $('#focus-skip').addEventListener('click', () => finish(true));
+  tabs.forEach((tab) => tab.addEventListener('click', () => setMode(tab.dataset.mode)));
+
+  $$('[data-setting]', root).forEach((input) => {
+    input.value = settings[input.dataset.setting];
+    input.addEventListener('change', () => {
+      const value = Math.round(Number(input.value));
+      const max = Number(input.max) || 180;
+      settings[input.dataset.setting] = Math.min(max, Math.max(1, value || 1));
+      input.value = settings[input.dataset.setting];
+      saveSettings();
+      if (!endsAt && input.dataset.setting === mode) setMode(mode);
+    });
+  });
+  const sound = $('#set-sound');
+  const auto = $('#set-auto');
+  sound.checked = settings.sound;
+  auto.checked = settings.auto;
+  sound.addEventListener('change', () => { settings.sound = sound.checked; saveSettings(); });
+  auto.addEventListener('change', () => { settings.auto = auto.checked; saveSettings(); });
+
+  // تنبيه قبل إغلاق الصفحة والمؤقت شغّال
+  window.addEventListener('beforeunload', (event) => {
+    if (endsAt && mode === 'focus') event.preventDefault();
+  });
+
+  // مسافة = تشغيل/إيقاف (إذا ما كنت تكتب في حقل)
+  document.addEventListener('keydown', (event) => {
+    if (event.code !== 'Space' || event.target.closest('input, select, textarea, button, summary')) return;
+    event.preventDefault();
+    startBtn.click();
+  });
+
+  setMode('focus');
 }
 
 /* ---------- تشغيل كل شيء ---------- */
@@ -271,5 +461,6 @@ initFilters();
 initTaskDialog();
 initAutoSubmit();
 initCopyButtons();
+initFocusTimer();
 refreshDueDates();
 showTodayLabel();
