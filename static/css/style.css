@@ -623,6 +623,9 @@ textarea:hover { border-color: #b9c3d3; }
 .badge-user { background: #e8eefc; color: #2f4bb8; }
 .badge-mail { background: #f1ebfb; color: #6a40b0; }
 
+.mail-status { font-size: .9rem; padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; }
+.mail-status.is-ok { background: #e6f8f0; color: var(--flow-dk); }
+.mail-status.is-off { background: #fdecf2; color: var(--danger); }
 .inbox li { padding: 12px 0; border-bottom: 1px solid var(--line); }
 .inbox li:last-child { border-bottom: 0; }
 .inbox-meta { font-size: .9rem; margin-bottom: 4px; }

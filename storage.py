@@ -25,7 +25,7 @@ TABLES = {
     "logs": {"id": int, "user_id": int, "username": str, "action": str, "detail": str, "created_at": str},
     "messages": {
         "id": int, "user_id": int, "username": str, "name": str, "email": str, "body": str,
-        "created_at": str, "emailed": bool,
+        "created_at": str, "emailed": bool, "email_error": str,
     },
     "focus": {"id": int, "user_id": int, "task_id": int, "task_title": str, "minutes": int, "created_at": str},
     "settings": {"id": int, "key": str, "value": str},

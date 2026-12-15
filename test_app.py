@@ -157,6 +157,7 @@ def test_mailer():
     try:
         assert mailer.mail_settings() is None
         assert mailer.send_contact_email(message) is False          # بدون إعداد: ما يرسل ولا يتعطل
+        assert message["email_error"] == "not_configured"
         os.environ["MAIL_USERNAME"] = "site@gmail.com"
         os.environ["MAIL_PASSWORD"] = "abcd efgh ijkl mnop"
         assert mailer.mail_settings() == ("site@gmail.com", "abcdefghijklmnop", "site@gmail.com")
@@ -183,6 +184,7 @@ def test_mailer():
             assert sent == [("login", "site@gmail.com", "abcdefghijklmnop"), ("send", "site@gmail.com")]
             smtplib.SMTP_SSL = BrokenSMTP
             assert mailer.send_contact_email(message) is False      # كلمة مرور غلط: يرجع False بدون خطأ
+            assert message["email_error"] == "auth"
         finally:
             smtplib.SMTP_SSL = real
     finally:
@@ -370,6 +372,7 @@ def test_full_flow():
     post(c, "/contact", body="رسالة ثانية", email="me@mail.com")
     saved = store.all("messages")[-1]
     assert saved["email"] == "me@mail.com" and saved["emailed"] is False  # الإيميل مو مضبوط في الاختبار
+    assert saved["email_error"] == "not_configured"
     post(c, "/logout")
     assert 'id="scene"' in c.get("/").get_data(as_text=True)
 

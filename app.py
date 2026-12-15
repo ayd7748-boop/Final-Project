@@ -34,7 +34,7 @@ from flask import (
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from i18n import LANGS, _, count_label, current_lang, day_label, month_name, pick_lang, time_label, weekday_name
-from mailer import send_contact_email
+from mailer import REASONS as MAIL_REASONS, mail_settings, send_contact_email
 from storage import open_store
 
 # ---------- الإعدادات ----------
@@ -830,9 +830,8 @@ def contact():
             "name": name, "email": email, "body": body[:1000], "created_at": now_iso(),
         })
         log_event("contact", body[:60])
-        message["emailed"] = send_contact_email(message)  # يرسلها لإيميل الموقع إذا كان مضبوطًا
-        if message["emailed"]:
-            store().update("messages", message["id"], emailed=True)
+        emailed = send_contact_email(message)  # يرسلها لإيميل الموقع إذا كان مضبوطًا
+        store().update("messages", message["id"], emailed=emailed, email_error=message.get("email_error", ""))
         flash(_("وصلتنا رسالتك، شكرًا لك!"), "success")
         return redirect(url_for("contact"))
     return render_template("contact.html", name="", body="", email="")
@@ -973,7 +972,10 @@ def admin(token=None):
     inbox = []
     for m in reversed(messages[-50:]):
         moment = to_local(m["created_at"])
-        inbox.append({**m, "when": f"{day_label(moment.date(), today)} {time_label(moment)}" if moment else ""})
+        inbox.append({**m, "when": f"{day_label(moment.date(), today)} {time_label(moment)}" if moment else "",
+                      "error_text": MAIL_REASONS.get(m["email_error"], "")})
+    mail = mail_settings()
+    mail_status = {"ok": mail is not None, "to": mail[2] if mail else ""}
 
     chart = daily_counts([e["local"] for e in logs], today)
     summary_text = (
@@ -988,7 +990,7 @@ def admin(token=None):
         "admin.html", kpis=kpis, chart=chart, actions=actions, top_users=top_users,
         rows=rows, total_rows=len(filtered), show_all=show_all, inbox=inbox, summary_text=summary_text,
         usernames=sorted(per_user), action_names={k: _(v[0]) for k, v in ACTIONS.items()},
-        f_user=f_user, f_action=f_action,
+        f_user=f_user, f_action=f_action, mail_status=mail_status,
     )
 
 

@@ -124,13 +124,19 @@
 
 <section class="panel" aria-labelledby="inbox-h">
   <h2 id="inbox-h" class="panel-title">{{ _('رسائل تواصل معنا') }}</h2>
+  <p class="mail-status {{ 'is-ok' if mail_status.ok else 'is-off' }}">
+    {% if mail_status.ok %}{{ _('الإيميل مضبوط: الرسائل تنرسل إلى {to}', to=mail_status.to) }}
+    {% else %}{{ _('الإيميل غير مضبوط: MAIL_USERNAME أو MAIL_PASSWORD ناقص في Vercel، أو ما صار Redeploy بعد إضافتها.') }}{% endif %}
+  </p>
   {% if inbox %}
     <ul class="inbox">
       {% for m in inbox %}
         <li>
           <p class="inbox-meta"><strong>{{ m.name or m.username or _('زائر') }}</strong>{% if m.username %} <span class="muted">(@{{ m.username }})</span>{% endif %} · <span class="muted">{{ m.when }}</span>
             {% if m.email %} · <a class="link" href="mailto:{{ m.email }}" dir="ltr">{{ m.email }}</a>{% endif %}
-            {% if m.emailed %} · <span class="badge badge-mail">{{ _('انرسلت للإيميل') }}</span>{% endif %}</p>
+            {% if m.emailed %} · <span class="badge badge-mail">{{ _('انرسلت للإيميل') }}</span>
+            {% elif m.error_text %} · <span class="badge badge-warn" title="{{ m.error_text }}">{{ _('ما انرسلت للإيميل') }}</span>{% endif %}</p>
+          {% if not m.emailed and m.error_text %}<p class="hint">{{ m.error_text }}</p>{% endif %}
           <p class="inbox-body">{{ m.body }}</p>
         </li>
       {% endfor %}

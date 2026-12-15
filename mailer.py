@@ -19,6 +19,14 @@ SMTP_HOST = "smtp.gmail.com"
 SMTP_PORT = 465
 TIMEOUT_SECONDS = 10
 
+# سبب آخر فشل (يظهر في لوحة المشرف عشان نعرف وش المشكلة). ما فيه أي كلمة مرور هنا.
+REASONS = {
+    "not_configured": "MAIL_USERNAME أو MAIL_PASSWORD ناقص في إعدادات Vercel (أو ما سويتوا Redeploy بعد إضافتها)",
+    "auth": "Gmail رفض الدخول: تأكد إن MAIL_PASSWORD هو App Password (16 حرف) وإن التحقق بخطوتين مفعّل",
+    "network": "ما قدرنا نوصل لـ Gmail (مشكلة اتصال مؤقتة)",
+    "other": "خطأ غير متوقع أثناء الإرسال",
+}
+
 
 def mail_settings():
     """يرجع (المرسل، كلمة المرور، المستلم) أو None إذا ما انضبط الإيميل."""
@@ -51,9 +59,13 @@ def build_contact_email(message, sender, recipient):
 
 
 def send_contact_email(message):
-    """يرسل الرسالة لإيميل الموقع. يرجع True إذا انرسلت، و False إذا ما انضبط الإيميل أو فشل الإرسال."""
+    """يرسل الرسالة لإيميل الموقع. يرجع True إذا انرسلت، و False إذا ما انضبط الإيميل أو فشل الإرسال.
+
+    سبب الفشل يُحفظ في message["email_error"] (مفتاح من REASONS).
+    """
     settings = mail_settings()
     if settings is None:
+        message["email_error"] = "not_configured"
         return False
     sender, password, recipient = settings
     try:
@@ -62,7 +74,12 @@ def send_contact_email(message):
         with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=TIMEOUT_SECONDS, context=context) as smtp:
             smtp.login(sender, password)
             smtp.send_message(email)
+        message["email_error"] = ""
         return True
+    except smtplib.SMTPAuthenticationError as error:
+        message["email_error"] = "auth"
+        print(f"[mailer] Gmail رفض الدخول: {error.smtp_code}")  # يظهر في Logs على Vercel
     except (smtplib.SMTPException, OSError) as error:
-        print(f"[mailer] ما انرسل الإيميل: {type(error).__name__}")  # يظهر في Logs على Vercel
-        return False
+        message["email_error"] = "network" if isinstance(error, OSError) else "other"
+        print(f"[mailer] ما انرسل الإيميل: {type(error).__name__}")
+    return False

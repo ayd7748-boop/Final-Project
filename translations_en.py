@@ -378,6 +378,10 @@ EN = {
     "لا توجد سجلات مطابقة.": "No matching logs.",
     "رسائل تواصل معنا": "Contact messages",
     "انرسلت للإيميل": "Sent to email",
+    "ما انرسلت للإيميل": "Not emailed",
+    "الإيميل مضبوط: الرسائل تنرسل إلى {to}": "Email is set up: messages are sent to {to}",
+    "الإيميل غير مضبوط: MAIL_USERNAME أو MAIL_PASSWORD ناقص في Vercel، أو ما صار Redeploy بعد إضافتها.":
+        "Email isn't set up: MAIL_USERNAME or MAIL_PASSWORD is missing in Vercel, or there was no redeploy after adding them.",
     "لا توجد رسائل بعد.": "No messages yet.",
     "المستخدمون": "Users",
     "+{n} هذا الأسبوع": "+{n} this week",
