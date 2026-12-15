@@ -96,8 +96,10 @@ def time_label(moment):
 
 
 def weekday_name(day):
+    """اسم يوم الأسبوع للتاريخ day بلغة الصفحة، مثل «الثلاثاء» أو "Tue"."""
     return WEEKDAYS[current_lang()][day.weekday()]
 
 
 def month_name(month):
+    """اسم الشهر رقم month (1-12) بلغة الصفحة، مثل «ديسمبر» أو "Dec"."""
     return MONTHS[current_lang()][month - 1]

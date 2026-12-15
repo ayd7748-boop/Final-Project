@@ -127,6 +127,7 @@ JS_STRINGS = [
 
 @app.context_processor
 def inject_language():
+    """يرسل للقوالب لغة الصفحة واتجاهها والنصوص المترجمة لـ JavaScript. يرجع قاموسًا."""
     lang = current_lang()
     return {"lang": lang, "dir": LANGS[lang]["dir"], "other_lang": "en" if lang == "ar" else "ar",
             "js_strings": {text: _(text) for text in JS_STRINGS}}
@@ -353,6 +354,7 @@ app.jinja_env.globals["csrf_token"] = csrf_token
 
 @app.before_request
 def load_user_and_check_csrf():
+    """قبل كل طلب: يحدد اللغة، ويجيب المستخدم المسجّل، ويرفض أي نموذج بدون رمز CSRF صحيح (خطأ 400)."""
     g.lang = pick_lang(request.cookies.get("lang"), request.accept_languages)
     g.user = None
     user_id = session.get("user_id")
@@ -368,8 +370,10 @@ def load_user_and_check_csrf():
 
 
 def login_required(view):
+    """مُزخرِف (decorator): يرجع دالة جديدة تحوّل الزائر لصفحة الدخول إذا ما كان مسجّلًا."""
     @wraps(view)
     def wrapper(*args, **kwargs):
+        """يشغّل الصفحة إذا المستخدم مسجّل، وإلا يرجع تحويلًا لصفحة الدخول."""
         if g.user is None:
             return redirect(url_for("login", next=request.path))
         return view(*args, **kwargs)
@@ -389,6 +393,7 @@ def log_event(action, detail="", user=None):
 
 
 def is_ajax():
+    """يرجع True إذا الطلب جاء من JavaScript (فيه الهيدر X-Requested-With: fetch)."""
     return request.headers.get("X-Requested-With") == "fetch"
 
 
@@ -413,6 +418,7 @@ def my_subjects():
 
 
 def my_task(task_id):
+    """يرجع المهمة رقم task_id إذا كانت للمستخدم الحالي، وإلا يوقف الطلب بخطأ 404."""
     task = store().get("tasks", task_id)
     if task is None or task["user_id"] != g.user["id"]:
         abort(404)
@@ -422,6 +428,7 @@ def my_task(task_id):
 # ---------- الحسابات ----------
 @app.route("/register", methods=["GET", "POST"])
 def register():
+    """صفحة إنشاء حساب: تتحقق من الاسم وكلمة المرور، وترجع رسالة خطأ واضحة ليعيد المحاولة."""
     if g.user:
         return redirect(url_for("dashboard"))
     username = ""
@@ -453,6 +460,7 @@ def register():
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
+    """صفحة تسجيل الدخول: تقارن كلمة المرور بالبصمة المحفوظة، وتسجل المحاولة الفاشلة في السجل."""
     if g.user:
         return redirect(url_for("dashboard"))
     username = ""
@@ -477,6 +485,7 @@ def login():
 
 @app.post("/logout")
 def logout():
+    """يسجل الخروج ويمسح الجلسة، ويرجع لصفحة الدخول."""
     if g.user:
         log_event("logout")
     session.clear()
@@ -498,6 +507,7 @@ def set_language(code):
 
 @app.get("/")
 def dashboard():
+    """الصفحة الرئيسية: صفحة التعريف للزائر، ولوحة التحكم (الأرقام وخطة اليوم) للمسجّل."""
     if g.user is None:
         return render_template("landing.html")  # الزائر يشوف صفحة التعريف ثلاثية الأبعاد
     tasks = store().all("tasks", user_id=g.user["id"])
@@ -516,6 +526,7 @@ def dashboard():
 @app.get("/subjects")
 @login_required
 def subjects():
+    """صفحة التصنيفات مع الفلترة حسب المجموعة والترتيب."""
     all_subjects = my_subjects()
     group_counts = Counter(s["group"] for s in all_subjects)
     current_group = request.args.get("group", "")
@@ -542,6 +553,7 @@ def subjects():
 @app.get("/tasks")
 @login_required
 def tasks():
+    """صفحة المهام: كل مهام المستخدم مع البحث والفلترة."""
     return render_template("tasks.html", tasks=store().all("tasks", user_id=g.user["id"]), subjects=my_subjects())
 
 
@@ -603,6 +615,7 @@ def my_focus_sessions():
 @app.get("/focus")
 @login_required
 def focus():
+    """صفحة مؤقت التركيز: المهام غير المنجزة لاختيار وحدة، وإحصائيات الجلسات."""
     today = local_today()
     sessions = my_focus_sessions()
     todays = [f for f in sessions if f["local"].date() == today]
@@ -647,6 +660,7 @@ def log_focus():
 @app.get("/history")
 @login_required
 def history():
+    """صفحة السجل: نشاط المستخدم والمهام المنجزة مجمعة حسب اليوم."""
     today = local_today()
     tab = "done" if request.args.get("tab") == "done" else "activity"
 
@@ -689,6 +703,7 @@ def history():
 @app.post("/subjects/add")
 @login_required
 def add_subject():
+    """يضيف تصنيفًا جديدًا بعد التحقق: الاسم مطلوب وما يتكرر."""
     name = " ".join(request.form.get("name", "").split())[:40]
     existing = store().all("subjects", user_id=g.user["id"])
     if not name:
@@ -707,6 +722,7 @@ def add_subject():
 @app.post("/subjects/<int:subject_id>/group")
 @login_required
 def move_subject(subject_id):
+    """ينقل التصنيف subject_id لمجموعة ثانية."""
     subject = store().get("subjects", subject_id)
     if subject is None or subject["user_id"] != g.user["id"]:
         abort(404)
@@ -720,6 +736,7 @@ def move_subject(subject_id):
 @app.post("/subjects/<int:subject_id>/delete")
 @login_required
 def delete_subject(subject_id):
+    """يحذف التصنيف subject_id ومهامه."""
     subject = store().get("subjects", subject_id)
     if subject is None or subject["user_id"] != g.user["id"]:
         abort(404)
@@ -734,6 +751,7 @@ def delete_subject(subject_id):
 @app.post("/tasks/add")
 @login_required
 def add_task():
+    """يضيف مهمة بعد التحقق من العنوان والتصنيف والتاريخ والوقت والمدة."""
     title = " ".join(request.form.get("title", "").split())[:120]
     subject = request.form.get("subject", "").strip()
     names = {s["name"] for s in store().all("subjects", user_id=g.user["id"])}
@@ -757,6 +775,7 @@ def add_task():
 @app.post("/tasks/<int:task_id>/toggle")
 @login_required
 def toggle_task(task_id):
+    """يبدّل حالة المهمة task_id (منجزة/غير منجزة). يرجع JSON لطلبات JavaScript."""
     task = my_task(task_id)
     done = not task["done"]
     store().update("tasks", task_id, done=done, done_at=now_iso() if done else "")
@@ -769,6 +788,7 @@ def toggle_task(task_id):
 @app.post("/tasks/<int:task_id>/delete")
 @login_required
 def delete_task(task_id):
+    """يحذف المهمة task_id إذا كانت للمستخدم الحالي."""
     task = my_task(task_id)
     store().delete("tasks", id=task_id)
     log_event("delete_task", task["title"])
@@ -779,6 +799,7 @@ def delete_task(task_id):
 # ---------- صفحات التذييل ----------
 @app.get("/guide")
 def guide():
+    """صفحة دليل الاستخدام."""
     return render_template("guide.html")
 
 
@@ -803,6 +824,7 @@ def team_photo(slug):
 
 @app.get("/developers")
 def developers():
+    """صفحة المطورين: أعضاء الفريق بلغة الصفحة."""
     english = current_lang() == "en"
     team = [{**member, "name": member["name_en"] if english else member["name"],
              "items": [_(item) for item in member["items"]], "photo": team_photo(member["slug"])} for member in TEAM]
@@ -811,6 +833,7 @@ def developers():
 
 @app.route("/contact", methods=["GET", "POST"])
 def contact():
+    """صفحة تواصل معنا: تحفظ الرسالة وترسلها لإيميل الموقع إذا كان مضبوطًا."""
     if request.method == "POST":
         if request.form.get("website"):  # حقل مخفي: لو تعبّأ فهو برنامج آلي وليس إنسانًا
             return redirect(url_for("contact"))
@@ -895,6 +918,7 @@ def admin_gate(token=None):
 
 @app.post("/admin/<token>")
 def admin_login(token):
+    """يتحقق من اسم المشرف وكلمة مروره بعد الرابط السري. خطأ: يرجع النموذج برسالة (401)."""
     if not admin_token_ok(token):
         abort(404)
     username = request.form.get("username", "")
@@ -911,6 +935,7 @@ def admin_login(token):
 @app.get("/admin")
 @app.get("/admin/<token>")
 def admin(token=None):
+    """لوحة المشرف: الإحصائيات والسجلات والرسائل. بدون صلاحية ترجع 404."""
     gate = admin_gate(token)
     if gate is not None:
         return gate
@@ -1015,6 +1040,7 @@ def admin_logs_csv(token=None):
 
 @app.after_request
 def no_index_admin(response):
+    """يضيف لصفحات المشرف هيدرز تمنع محركات البحث والتخزين المؤقت. يرجع الرد نفسه."""
     if request.path.startswith("/admin"):
         response.headers["X-Robots-Tag"] = "noindex, nofollow"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -1024,11 +1050,13 @@ def no_index_admin(response):
 
 @app.errorhandler(404)
 def not_found(error):
+    """صفحة الخطأ 404 بلغة الزائر."""
     return render_template("error.html", code=404, message=_("الصفحة غير موجودة.")), 404
 
 
 @app.errorhandler(400)
 def bad_request(error):
+    """صفحة الخطأ 400 (مثل رمز CSRF ناقص) بلغة الزائر."""
     return render_template("error.html", code=400, message=getattr(error, "description", None) or _("طلب غير صالح.")), 400
 
 

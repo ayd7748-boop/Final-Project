@@ -64,14 +64,17 @@ class CSVStore:
     """حفظ كل جدول في ملف CSV خاص به داخل المجلد folder."""
 
     def __init__(self, folder):
+        """يجهز المجلد folder لملفات CSV (ينشئه إذا ما كان موجود)."""
         self.folder = folder
         self.lock = threading.Lock()  # حتى لا يكتب طلبان في نفس الملف بنفس اللحظة
         os.makedirs(folder, exist_ok=True)
 
     def _path(self, table):
+        """مسار ملف CSV الخاص بالجدول table."""
         return os.path.join(self.folder, f"{table}.csv")
 
     def _read(self, table):
+        """يقرأ كل صفوف الجدول من ملفه ويحوّل كل عمود لنوعه الصحيح. ملف غير موجود = قائمة فاضية."""
         path = self._path(table)
         if not os.path.exists(path):
             return []
@@ -79,6 +82,7 @@ class CSVStore:
             return [normalize(table, row) for row in csv.DictReader(f)]
 
     def _write(self, table, rows):
+        """يكتب صفوف الجدول في ملفه بأمان (ملف مؤقت ثم استبدال)."""
         # نكتب في ملف مؤقت ثم نستبدل الأصلي، فلا يتلف الملف لو انقطع التشغيل في النصف
         path = self._path(table)
         temp = path + ".tmp"
@@ -137,6 +141,7 @@ class PostgresStore:
     """
 
     def __init__(self, url):
+        """يتصل بقاعدة PostgreSQL على الرابط url وينشئ الجدول إذا ما كان موجود."""
         import psycopg  # نستورده هنا فقط، فالتشغيل بـ CSV لا يحتاج تثبيته
         from psycopg.types.json import Jsonb
 
@@ -152,6 +157,7 @@ class PostgresStore:
         self._run("CREATE INDEX IF NOT EXISTS sf_records_tbl ON sf_records (tbl)")
 
     def _run(self, sql, params=(), fetch=False):
+        """ينفّذ أمر SQL ويرجع الصفوف (fetch) أو عدد الصفوف المتأثرة، ويعيد الاتصال مرة إذا انقطع."""
         # نعيد الاتصال مرة واحدة إذا انقطع (يحدث في الاستضافة السحابية بعد فترة خمول)
         with self.lock:
             for attempt in (1, 2):
@@ -169,6 +175,7 @@ class PostgresStore:
                         raise
 
     def _where(self, table, where):
+        """يحوّل الشروط (مثل user_id=1) إلى جزء WHERE في SQL مع قيمه."""
         where = dict(where)
         sql = "tbl = %s"
         params = [table]
@@ -181,20 +188,24 @@ class PostgresStore:
         return sql, params
 
     def _row(self, table, row_id, data):
+        """يبني صفًا كاملًا بأنواعه الصحيحة من بيانات JSON ورقمه."""
         row = normalize(table, data)
         row["id"] = row_id
         return row
 
     def all(self, table, **where):
+        """كل صفوف الجدول المطابقة للشروط، مرتبة من الأقدم للأحدث."""
         sql, params = self._where(table, where)
         rows = self._run(f"SELECT id, data FROM sf_records WHERE {sql} ORDER BY id", params, fetch=True)
         return [self._row(table, row_id, data) for row_id, data in rows]
 
     def get(self, table, row_id):
+        """صف واحد برقمه، أو None."""
         found = self.all(table, id=row_id)
         return found[0] if found else None
 
     def add(self, table, row):
+        """يضيف صفًا جديدًا ويرجعه مع رقمه."""
         data = normalize(table, row)
         data.pop("id")
         result = self._run(
@@ -204,6 +215,7 @@ class PostgresStore:
         return self._row(table, result[0][0], data)
 
     def update(self, table, row_id, **changes):
+        """يعدّل أعمدة صف موجود. يرجع الصف بعد التعديل، أو None إذا لم يوجد."""
         current = self.get(table, row_id)
         if current is None:
             return None
@@ -213,6 +225,7 @@ class PostgresStore:
         return self._row(table, row_id, data)
 
     def delete(self, table, **where):
+        """يحذف كل الصفوف المطابقة، ويرجع عدد المحذوف."""
         if not where:
             raise ValueError("delete يحتاج شرطًا واحدًا على الأقل")
         sql, params = self._where(table, where)

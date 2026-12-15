@@ -151,6 +151,73 @@ def test_i18n():
     assert i18n.pick_lang(None) == "ar"
 
 
+def raises(fn, *args):
+    """يرجع True إذا رفعت الدالة fn خطأ مع المدخلات args (لاختبارات المدخل الخاطئ)."""
+    try:
+        fn(*args)
+    except Exception:
+        return True
+    return False
+
+
+def test_helpers():
+    # clock_label: «14:30» -> وقت مقروء
+    assert studyflow.clock_label("14:30") == "2:30 م"
+    assert studyflow.clock_label("00:00") == "12:00 ص"              # حدّي: منتصف الليل
+    assert studyflow.clock_label("25:00") == "" and studyflow.clock_label(None) == ""
+    # group_label: «عام» تُترجم، والباقي كما هو
+    assert studyflow.group_label("دراسة") == "دراسة"
+    assert studyflow.group_label(studyflow.DEFAULT_GROUP) == "عام"
+    assert studyflow.group_label("") == ""                         # مدخل فاضي: يرجع كما هو
+    # now_iso و to_local
+    now = studyflow.now_iso()
+    assert now.endswith("+00:00") and studyflow.to_local(now) is not None
+    assert studyflow.to_local("2026-12-15T21:00:00+00:00").day == 16  # حدّي: بعد منتصف الليل بالرياض
+    assert studyflow.to_local("غلط") is None and studyflow.to_local(None) is None
+    # group_by_day: الأحدث أولًا
+    today = date(2026, 12, 15)
+    items = [{"local": datetime(2026, 12, 14, 9)}, {"local": datetime(2026, 12, 15, 8)}, {"local": datetime(2026, 12, 15, 9)}]
+    days = studyflow.group_by_day(items, today)
+    assert [label for label, _x in days] == ["اليوم", "أمس"] and len(days[0][1]) == 2
+    assert studyflow.group_by_day([], today) == []
+    assert raises(studyflow.group_by_day, [{"local": "مو تاريخ"}], today)
+    # minutes_of و week_start: مدخل خاطئ
+    assert studyflow.minutes_of("00:00") == 0
+    assert raises(studyflow.minutes_of, "غلط")
+    assert raises(studyflow.week_start, "2026-12-15")              # نص بدل تاريخ
+    assert studyflow.task_sort_key({"due_date": "", "due_time": ""}) == ("9999-99-99", "99:99")
+    # i18n: أسماء الأيام والشهور
+    assert i18n.weekday_name(date(2026, 12, 15)) == "الثلاثاء"
+    assert i18n.month_name(1) == "يناير" and i18n.month_name(12) == "ديسمبر"   # حدّي: أول وآخر شهر
+    assert raises(i18n.month_name, 13)
+    assert i18n.current_lang() == "ar"                              # خارج الطلبات: العربية
+    assert i18n.gettext("{n} منجزة", n=3) == "3 منجزة"
+    # storage: normalize و matches
+    from storage import matches, normalize
+    row = normalize("tasks", {"id": "4", "done": "True", "extra": "x"})
+    assert row["id"] == 4 and row["done"] is True and "extra" not in row and row["title"] == ""
+    assert normalize("tasks", {})["duration"] == 0                   # حدّي: صف فاضي
+    assert raises(normalize, "جدول_مو_موجود", {})
+    assert matches({"a": 1}, {}) and not matches({}, {"a": 1})
+    # team_photo: ما فيه صور في المشروع حاليًا
+    assert studyflow.team_photo("ayed") is None and studyflow.team_photo("") is None
+
+    with studyflow.app.test_request_context("/x?next=/tasks", headers={"X-Requested-With": "fetch"}):
+        assert studyflow.is_ajax()
+        assert studyflow.safe_next("/tasks") == "/tasks"
+        assert studyflow.safe_next("/") == "/"                        # حدّي: الرئيسية
+        assert studyflow.safe_next("https://evil.com") == "/" and studyflow.safe_next("//evil.com") == "/"
+        assert studyflow.safe_next(None) == "/"
+    with studyflow.app.test_request_context("/"):
+        assert not studyflow.is_ajax()
+        from flask import g
+        g.lang = "en"
+        assert studyflow.clock_label("14:30") == "2:30 PM" and studyflow.group_label("عام") == "General"
+        assert i18n.weekday_name(date(2026, 12, 15)) == "Tue" and i18n.month_name(12) == "Dec"
+        g.lang = "xx"                                                # لغة غلط: يرجع النص العربي
+        assert i18n.gettext("المهام") == "المهام"
+
+
 def test_mailer():
     message = {"name": "سارة", "username": "sara", "email": "sara@mail.com", "body": "اقتراح", "created_at": "x"}
     saved = {k: os.environ.pop(k, None) for k in ("MAIL_USERNAME", "MAIL_PASSWORD", "MAIL_TO")}
@@ -336,6 +403,12 @@ def test_full_flow():
     c2 = client_with_csrf()
     post(c2, "/register", username="other", password="secret1", confirm="secret1")
     assert post(c2, f"/tasks/{tasks[0]['id']}/delete").status_code == 404
+    assert post(c2, f"/tasks/{tasks[0]['id']}/toggle").status_code == 404   # ولا يبدّل حالتها
+    math = store.all("subjects", user_id=user["id"], name="الرياضيات")[0]
+    assert post(c2, f"/subjects/{math['id']}/group", group="x").status_code == 404
+    assert post(c2, f"/subjects/{math['id']}/delete").status_code == 404
+    assert post(c, "/subjects/99999/delete").status_code == 404         # تصنيف مو موجود
+    assert c.get("/صفحة-مو-موجودة").status_code == 404
 
     # الصفحة السرية: الرابط + حساب المشرف
     token_url = "/admin/test-admin-token-1234567890"
@@ -378,7 +451,7 @@ def test_full_flow():
 
 
 if __name__ == "__main__":
-    tests = [test_validators, test_cleaners, test_percent_and_sorting, test_days, test_i18n, test_mailer,
+    tests = [test_validators, test_cleaners, test_percent_and_sorting, test_days, test_helpers, test_i18n, test_mailer,
              test_admin_token, test_admin_login, test_csv_store, test_full_flow]
     for test in tests:
         test()
