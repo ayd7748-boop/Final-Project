@@ -1,0 +1,65 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ _('المساعد الذكي') }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>{{ _('المساعد الذكي') }} <span aria-hidden="true">✨</span></h1>
+    <p class="muted">{{ _('يحلل مهامك ويقترح عليك ويرتب يومك. كل شي يصير داخل الموقع، وما تطلع بياناتك لأي جهة.') }}</p>
+  </div>
+</header>
+
+<div class="ai-cards">
+  <section class="panel ai-card ai-next" aria-labelledby="ai-next-h">
+    <h2 id="ai-next-h" class="panel-title">💡 {{ _('وش تسوي الحين؟') }}</h2>
+    {% if suggestion %}
+      <p class="ai-big">{{ suggestion.task.title }}</p>
+      <p class="muted">{{ suggestion.task.subject }} · {{ suggestion.reason }}</p>
+      {% if suggestion.soon %}
+        <p class="note note-warn">{{ _('وانتبه: عندك «{title}» الساعة {time}.', title=suggestion.soon.title, time=clock_label(suggestion.soon.due_time)) }}</p>
+      {% endif %}
+      <a class="btn btn-primary btn-sm" href="{{ url_for('focus', task=suggestion.task.id) }}">{{ _('ابدأ جلسة تركيز عليها') }}</a>
+    {% else %}
+      <p class="muted">{{ _('ما عندك مهام باقية 🎉 أضف مهمة جديدة أو ارتح شوي.') }}</p>
+    {% endif %}
+  </section>
+
+  <section class="panel ai-card" aria-labelledby="ai-notes-h">
+    <h2 id="ai-notes-h" class="panel-title">📊 {{ _('ملاحظات عن إنجازك') }}</h2>
+    <ul class="notes">
+      {% for kind, text in notes %}<li class="note note-{{ kind }}">{{ text }}</li>{% endfor %}
+    </ul>
+  </section>
+</div>
+
+<section class="panel ai-plan" aria-labelledby="ai-plan-h">
+  <div class="section-head">
+    <h2 id="ai-plan-h" class="panel-title">🗓️ {{ _('خطتي لك') }} {{ (_('اليوم') if plan.day == today else _('بكرة'))|lower }}</h2>
+    <a class="link" href="{{ url_for('schedule') }}">{{ _('افتح الجدول') }}</a>
+  </div>
+  {% if plan["items"] %}
+    <p class="muted">{{ _('رتبت المهام اللي ما لها وقت في الساعات الفاضية، مع راحة بين كل مهمة والثانية.') }}
+      {% if plan.left %}{{ _('(وفيه {n} ما لقيت لها وقت)', n=count_label(plan.left)) }}{% endif %}</p>
+    {% include '_assistant_plan.html' %}
+  {% else %}
+    <p class="muted">{{ _('ما لقيت مهام أرتبها. المهام اللي موعدها قريب كلها لها وقت أو خلصت 👍') }}</p>
+  {% endif %}
+</section>
+
+<section class="panel chat" aria-labelledby="chat-h">
+  <h2 id="chat-h" class="panel-title">💬 {{ _('اسألني') }}</h2>
+  <div class="chat-log" id="chat-log" aria-live="polite">
+    <div class="msg msg-bot"><p>{{ _('هلا {name}! اسألني عن مهامك أو عن الموقع.', name=g.user.username) }}</p></div>
+    {{ first_reply|safe }}
+  </div>
+  <div class="chat-chips">
+    {% for q in questions %}<a class="chip" href="{{ url_for('assistant', q=q) }}#chat-h" data-ask="{{ q }}">{{ q }}</a>{% endfor %}
+  </div>
+  <form class="chat-form" id="chat-form" method="get" action="{{ url_for('assistant') }}#chat-h" data-ask-url="{{ url_for('assistant_ask') }}">
+    <label class="visually-hidden" for="chat-q">{{ _('سؤالك') }}</label>
+    <input id="chat-q" name="q" type="text" maxlength="200" autocomplete="off" placeholder="{{ _('مثال: وش عندي بكرة؟') }}" required>
+    <button class="btn btn-primary" type="submit">{{ _('اسأل') }}</button>
+  </form>
+</section>
+{% endblock %}

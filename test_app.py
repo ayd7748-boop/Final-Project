@@ -21,6 +21,7 @@ import re  # noqa: E402
 import smtplib  # noqa: E402
 
 import app as studyflow  # noqa: E402
+import assistant  # noqa: E402
 import i18n  # noqa: E402
 import mailer  # noqa: E402
 from storage import CSVStore, to_type  # noqa: E402
@@ -121,10 +122,11 @@ def test_days():
 def test_i18n():
     # كل نص داخل _() في القوالب و app.py له ترجمة إنجليزية
     pattern = re.compile(r"""_\(\s*(['"])(.*?)(?<!\\)\1""", re.S)
-    files = [os.path.join("templates", f) for f in os.listdir("templates") if f.endswith(".html")] + ["app.py"]
+    files = [os.path.join("templates", f) for f in os.listdir("templates") if f.endswith(".html")] + ["app.py", "assistant.py"]
     keys = {m.group(2) for f in files for m in pattern.finditer(open(f, encoding="utf-8").read())}
     keys |= {label for label, _kind in studyflow.ACTIONS.values()} | set(studyflow.MY_ACTIONS.values())
     keys |= set(studyflow.SORTS.values()) | set(studyflow.JS_STRINGS) | {studyflow.DEFAULT_GROUP}
+    keys |= set(assistant.SUGGESTED_QUESTIONS)
     keys |= {item for member in studyflow.TEAM for item in member["items"]}
     missing = sorted(k for k in keys if k not in EN)
     assert not missing, f"نصوص بدون ترجمة: {missing}"
@@ -216,6 +218,118 @@ def test_helpers():
         assert i18n.weekday_name(date(2026, 12, 15)) == "Tue" and i18n.month_name(12) == "Dec"
         g.lang = "xx"                                                # لغة غلط: يرجع النص العربي
         assert i18n.gettext("المهام") == "المهام"
+
+
+def make_task(i, title, due="", time="", priority="medium", done=False, duration=0, subject="رياضيات", done_local=None):
+    """مهمة وهمية للاختبار."""
+    return {"id": i, "title": title, "subject": subject, "due_date": due, "due_time": time, "duration": duration,
+            "priority": priority, "done": done, "done_local": done_local}
+
+
+def test_assistant():
+    now = datetime(2026, 12, 15, 14, 7)                              # الثلاثاء 2:07 م
+    today = now.date()
+    d = lambda k: (today + timedelta(days=k)).isoformat()            # noqa: E731
+    # أدوات صغيرة
+    assert assistant.normalize_text("وش أسوّي الحين؟") == "وش اسوي الحين"
+    assert assistant.normalize_text("  ") == "" and assistant.normalize_text(None) == ""
+    assert assistant.minutes_of_day("14:30") == 870 and assistant.minutes_of_day("00:00") == 0
+    assert assistant.minutes_of_day("24:00") is None and assistant.minutes_of_day("") is None
+    assert assistant.clock(870) == "2:30 م" and assistant.clock(0) == "12:00 ص"
+    assert assistant.hhmm(870) == "14:30" and assistant.hhmm(0) == "00:00" and assistant.hhmm(24 * 60) == "00:00"
+    assert assistant.due_day(make_task(1, "x", "2026-12-20")) == date(2026, 12, 20)
+    assert assistant.due_day(make_task(1, "x", "")) is None and assistant.due_day(make_task(1, "x", "غلط")) is None
+    assert assistant.task_minutes(make_task(1, "x", duration=90)) == 90
+    assert assistant.task_minutes(make_task(1, "x", priority="high")) == 60
+    assert assistant.task_minutes(make_task(1, "x", priority="???")) == 45   # أولوية غلط: الافتراضي
+    assert assistant.pending([make_task(1, "a", done=True), make_task(2, "b")])[0]["id"] == 2
+    assert assistant.pending([]) == []
+
+    # الأولوية: المتأخرة > اليوم > بكرة > بدون موعد
+    late = make_task(1, "متأخرة", d(-2), priority="low")
+    soon = make_task(2, "اليوم بعد ساعة", d(0), "15:00")
+    tomorrow = make_task(3, "بكرة", d(1), priority="high")
+    free = make_task(4, "بدون موعد", priority="high")
+    finished = make_task(5, "منجزة", d(0), done=True)
+    tasks = [free, tomorrow, soon, late, finished]
+    assert assistant.task_score(finished, now) is None
+    assert assistant.task_score(late, now) > assistant.task_score(soon, now) > assistant.task_score(tomorrow, now) > assistant.task_score(free, now)
+    assert assistant.task_score(make_task(9, "x", d(0), "14:07"), now) == 20 + 60 + 25   # حدّي: تبدأ الحين
+    assert assistant.task_score(make_task(9, "x", "غلط"), now) == 20                      # تاريخ غلط = بدون موعد
+    assert [t["id"] for t in assistant.ranked(tasks, now)] == [1, 2, 3, 4]
+    assert assistant.score_reason(late, now) == "متأخرة يومين."
+    assert assistant.score_reason(soon, now) == "موعدها اليوم الساعة 3:00 م."
+    assert assistant.score_reason(free, now) == "أولويتها عالية."
+    assert assistant.score_reason(make_task(9, "x", d(5)), now) == "موعد تسليمها بعد 5 أيام."
+
+    # الاقتراح
+    s = assistant.suggest_next(tasks, now)
+    assert s["task"] is late and s["soon"] is soon                   # يقترح المتأخرة وينبه على اللي بعد ساعة
+    assert assistant.suggest_next([finished], now) is None and assistant.suggest_next([], now) is None
+    assert assistant.upcoming_timed([soon], now, within=30) is None  # حدّي: بعد 53 دقيقة > 30
+
+    # الخطة
+    busy = assistant.busy_slots([soon, late], today)
+    assert busy == [(900, 945, soon)]
+    assert assistant.first_free(850, 60, busy) == 955                 # تتعارض -> بعد المهمة + راحة
+    assert assistant.first_free(840, 60, busy) == 840                 # حدّي: تخلص 3:00 بالضبط قبلها
+    plan = assistant.plan_day(tasks, now)
+    new = [i for i in plan["items"] if not i["fixed"]]
+    assert plan["day"] == today and [i["task"]["id"] for i in new] == [1, 3, 4]
+    old_time = make_task(7, "متأخرة بوقت قديم", d(-1), "09:00")
+    assert any(i["task"] is old_time and not i["fixed"] for i in assistant.plan_day([old_time], now)["items"])
+    assert new[0]["start"] == 14 * 60 + 15                            # أقرب ربع ساعة بعد 2:07
+    for a, b in zip(plan["items"], plan["items"][1:]):
+        assert a["end"] <= b["start"]                                 # ما فيه تعارض
+    late_night = assistant.plan_day(tasks, datetime(2026, 12, 15, 21, 30))
+    assert late_night["day"] == today + timedelta(days=1)             # حدّي: باقي أقل من ساعة -> بكرة
+    assert assistant.plan_day([], now)["items"] == []
+    short = assistant.plan_day([make_task(i, str(i), d(0), duration=300) for i in range(1, 5)], now, day_end=20 * 60)
+    assert short["left"] >= 2                                         # ما يكفي الوقت لكلها
+
+    # الملاحظات
+    sessions = [{"minutes": 25, "local": datetime(2026, 12, 14, 20, 0)}, {"minutes": 50, "local": datetime(2026, 12, 15, 9, 0)}]
+    assert assistant.best_focus_hour(sessions) == 9 and assistant.best_focus_hour([]) is None
+    notes = assistant.insights(tasks, sessions, now)
+    assert 1 <= len(notes) <= 5 and any(kind == "warn" for kind, _t in notes)   # فيه متأخرة
+    assert assistant.insights([], [], now) == [("info", "ما عندك مهام بعد. أضف مهامك وأنا أحللها لك.")]
+    done_all = [make_task(i, "x", done=True, done_local=datetime(2026, 12, 14, 10)) for i in range(5)]
+    assert assistant.insights(done_all, [], now)[0][0] == "good"
+
+    # فهم السؤال
+    subjects = ["الرياضيات"]
+    cases = {
+        "وش أسوي الحين؟": ("next", None), "What should I do now?": ("next", None),
+        "رتب لي يومي": ("plan", None), "plan my day": ("plan", None),
+        "وش المتأخر؟": ("overdue", None), "وش عندي اليوم": ("today", None), "وش عندي بكرة": ("tomorrow", None),
+        "كم باقي لي؟": ("progress", None), "عطني نصايح": ("tips", None), "كم ركزت": ("focus", None),
+        "كيف أضيف مهمة؟": ("help", "task"), "كيف أستخدم المؤقت": ("help", "focus"), "كيف": ("help", None),
+        "وش باقي في الرياضيات": ("subject", "الرياضيات"), "هلا": ("greeting", None), "شكرا": ("thanks", None),
+        "": ("empty", None), "asdf qwer": ("unknown", None), "this is high": ("unknown", None),
+    }
+    for question, expected in cases.items():
+        assert assistant.detect_intent(question, subjects) == expected, question
+    assert assistant.has_word("وش المتاخر", "متاخر") and not assistant.has_word("high", "hi")
+
+    # الرد
+    data = {"tasks": tasks, "focus": sessions, "subjects": [{"name": "رياضيات"}], "now": now}
+    r = assistant.answer("وش أسوي الحين؟", data)
+    assert "«متأخرة»" in r["text"] and "«اليوم بعد ساعة»" in r["text"] and r["links"][0][0] == "focus"
+    r = assistant.answer("وش عندي اليوم", data)
+    assert [x["task"]["id"] for x in r["tasks"]] == [2] and "مهمة واحدة" in r["text"]
+    assert assistant.answer("وش المتأخر", data)["tasks"][0]["task"] is late
+    assert assistant.answer("رتب لي يومي", data)["plan"]["items"]
+    assert "4 مهام" in assistant.answer("كم باقي لي", data)["text"]
+    assert assistant.answer("عطني نصايح", data)["notes"]
+    assert assistant.answer("رياضيات", data)["tasks"]                 # سؤال باسم التصنيف
+    assert "ما فهمت" in assistant.answer("asdf", data)["text"]
+    empty = {"tasks": [], "focus": [], "subjects": [], "now": now}
+    assert "ما عندك مهام باقية" in assistant.answer("وش أسوي الحين", empty)["text"]
+    assert assistant.task_line(soon, today) == "رياضيات · اليوم · 3:00 م"
+    assert assistant.tasks_on(tasks, today) == [soon]
+    assert assistant.help_answer("password")[1][0][0] == "contact" and assistant.help_answer(None)[1]
+    assert len(assistant.suggested_questions()) == len(assistant.SUGGESTED_QUESTIONS)
+    assert assistant.reply("x") == {"text": "x", "tasks": [], "links": [], "notes": [], "plan": None}
 
 
 def test_mailer():
@@ -377,14 +491,45 @@ def test_full_flow():
     assert "35" in c.get("/").get_data(as_text=True)                 # تركيز اليوم في لوحة التحكم
     assert "أنهيت جلسة تركيز" in c.get("/history").get_data(as_text=True)
 
+    # المساعد الذكي
+    page = c.get("/assistant").get_data(as_text=True)
+    assert "المساعد الذكي" in page and "مذاكرة" in page                     # يقترح أو يخطط بمهام المستخدم
+    r = c.get("/assistant/ask?q=" + "وش عندي اليوم", headers={"X-Requested-With": "fetch"})
+    assert r.status_code == 200 and r.get_json()["ok"] and "msg-bot" in r.get_json()["html"]
+    assert "&lt;script&gt;" in c.get("/assistant/ask?q=<script>").get_json()["html"]   # السؤال محمي من HTML
+    assert "وش أسوي الحين؟" in c.get("/assistant?q=وش أسوي الحين؟").get_data(as_text=True)
+    assert "المساعد يقترح" in c.get("/").get_data(as_text=True)
+    post(c, "/tasks/add", title="مراجعة سريعة", subject="الرياضيات", due_date=studyflow.local_today().isoformat(), priority="high")
+    quick = store.all("tasks", user_id=user["id"], title="مراجعة سريعة")[0]
+    today_iso = studyflow.local_today().isoformat()
+    r = post(c, "/assistant/plan", day=today_iso, task_id=str(quick["id"]), start="23:00", end="23:45")
+    assert r.status_code == 302 and "/schedule" in r.headers["Location"]
+    quick = store.get("tasks", quick["id"])
+    assert quick["due_time"] == "23:00" and quick["duration"] == 45
+    before = dict(quick)
+    post(c, "/assistant/plan", day=today_iso, task_id=str(quick["id"]), start="08:00", end="09:00")
+    assert store.get("tasks", quick["id"])["due_time"] == "23:00"       # لها وقت أصلًا: ما تتغير
+    post(c, "/assistant/plan", day="2020-01-01", task_id=str(quick["id"]), start="08:00", end="09:00")
+    intruder = client_with_csrf()
+    post(intruder, "/register", username="intruder", password="secret1", confirm="secret1")
+    post(intruder, "/assistant/plan", day=today_iso, task_id=str(timed["id"]), start="08:00", end="09:00")  # مهمة غيره
+    assert store.get("tasks", timed["id"])["due_time"] == "16:30" and store.get("tasks", quick["id"]) == before
+    post(c, "/tasks/add", title="بدون وقت", subject="الرياضيات", priority="low")
+    loose = store.all("tasks", user_id=user["id"], title="بدون وقت")[0]
+    post(c, "/assistant/plan", day=today_iso, task_id=str(loose["id"]), start="10:00", end="09:00")  # نهاية قبل البداية
+    post(c, "/assistant/plan", day=today_iso, task_id="abc", start="10:00", end="11:00")
+    assert store.get("tasks", loose["id"])["due_time"] == ""
+
     # كل الصفحات تشتغل بالإنجليزي وبدون نص عربي من الواجهة
     c.get("/lang/en")
-    for url in ("/", "/subjects", "/tasks", "/schedule", "/focus", "/history", "/guide", "/contact", "/developers"):
+    for url in ("/", "/subjects", "/tasks", "/schedule", "/focus", "/assistant", "/history", "/guide", "/contact", "/developers"):
         r = c.get(url)
         assert r.status_code == 200, url
         assert 'dir="ltr"' in r.get_data(as_text=True)
     assert "Weekly schedule" in c.get("/schedule").get_data(as_text=True)
     assert "4:30 PM" in c.get("/schedule").get_data(as_text=True)
+    answer_en = c.get("/assistant/ask?q=What do I have today?").get_json()["html"]
+    assert "You have" in answer_en and "today" in answer_en
     c.get("/lang/ar")
 
     with c.session_transaction() as sess:
@@ -451,7 +596,7 @@ def test_full_flow():
 
 
 if __name__ == "__main__":
-    tests = [test_validators, test_cleaners, test_percent_and_sorting, test_days, test_helpers, test_i18n, test_mailer,
+    tests = [test_validators, test_cleaners, test_percent_and_sorting, test_days, test_helpers, test_assistant, test_i18n, test_mailer,
              test_admin_token, test_admin_login, test_csv_store, test_full_flow]
     for test in tests:
         test()

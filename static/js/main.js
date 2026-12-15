@@ -453,6 +453,52 @@ function initFocusTimer() {
   setMode('focus');
 }
 
+/* ---------- 11) محادثة المساعد الذكي ---------- */
+// بدون JavaScript: النموذج يفتح الصفحة من جديد مع الجواب. مع JavaScript: الجواب ينضاف بدون تحديث.
+function initAssistantChat() {
+  const form = $('#chat-form');
+  const log = $('#chat-log');
+  if (!form || !log) return;
+  const input = $('#chat-q', form);
+
+  async function ask(question) {
+    question = question.trim();
+    if (!question) return;
+    const typing = Object.assign(document.createElement('div'), { className: 'msg msg-bot is-typing' });
+    typing.innerHTML = `<p>${t('المساعد يكتب…')}</p>`;
+    log.append(typing);
+    log.scrollTop = log.scrollHeight;
+    try {
+      const response = await fetch(`${form.dataset.askUrl}?q=${encodeURIComponent(question)}`, {
+        headers: { 'X-Requested-With': 'fetch', Accept: 'application/json' },
+      });
+      if (!response.ok) throw new Error('bad status');
+      const data = await response.json();
+      typing.remove();
+      log.insertAdjacentHTML('beforeend', data.html); // HTML جاهز من القالب (والنصوص فيه محمية من Flask)
+    } catch (err) {
+      typing.querySelector('p').textContent = t('ما قدرت أرد الحين. حاول مرة ثانية.');
+      typing.classList.remove('is-typing');
+    }
+    log.scrollTop = log.scrollHeight;
+  }
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    ask(input.value);
+    input.value = '';
+    input.focus();
+  });
+  // الأسئلة الجاهزة، وأي رابط «اسأل» داخل ردود المساعد
+  document.addEventListener('click', (event) => {
+    const chip = event.target.closest('[data-ask], .chat-log a[href*="/assistant?q="]');
+    if (!chip) return;
+    event.preventDefault();
+    ask(chip.dataset.ask || new URL(chip.href).searchParams.get('q') || '');
+  });
+  log.scrollTop = log.scrollHeight;
+}
+
 /* ---------- تشغيل كل شيء ---------- */
 initMobileNav();
 initFlashMessages();
@@ -462,5 +508,6 @@ initTaskDialog();
 initAutoSubmit();
 initCopyButtons();
 initFocusTimer();
+initAssistantChat();
 refreshDueDates();
 showTodayLabel();

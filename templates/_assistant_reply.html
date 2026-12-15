@@ -1,0 +1,21 @@
+{# رسالة واحدة في محادثة المساعد: سؤال المستخدم (q) ورد المساعد (r من assistant.answer) #}
+{% if q %}<div class="msg msg-user"><p>{{ q }}</p></div>{% endif %}
+<div class="msg msg-bot">
+  <p>{{ r.text }}</p>
+  {% if r.tasks %}
+    <ul class="msg-tasks">
+      {% for item in r.tasks %}
+        <li><strong>{{ item.task.title }}</strong> <span class="muted">{{ item.line }}</span></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if r.notes %}
+    <ul class="notes">
+      {% for kind, text in r.notes %}<li class="note note-{{ kind }}">{{ text }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+  {% if r.plan %}{% include '_assistant_plan.html' %}{% endif %}
+  {% if r.links %}
+    <p class="msg-links">{% for label, url in r.links %}<a class="chip" href="{{ url }}">{{ label }}</a>{% endfor %}</p>
+  {% endif %}
+</div>

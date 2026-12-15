@@ -61,12 +61,13 @@ _ = gettext
 def count_label(n, kind="task"):
     """عدد مع الكلمة الصحيحة: «مهمة واحدة»، «مهمتان»، «3 مهام»، «11 مهمة» / "1 task", "3 tasks"."""
     if current_lang() == "en":
-        word = {"task": "task", "minute": "minute", "session": "session"}[kind]
+        word = {"task": "task", "minute": "minute", "session": "session", "day": "day"}[kind]
         return f"{n} {word}" if n == 1 else f"{n} {word}s"
     forms = {
         "task": ("مهمة واحدة", "مهمتان", "مهام", "مهمة"),
         "minute": ("دقيقة واحدة", "دقيقتان", "دقائق", "دقيقة"),
         "session": ("جلسة واحدة", "جلستان", "جلسات", "جلسة"),
+        "day": ("يوم واحد", "يومين", "أيام", "يومًا"),
     }[kind]
     if n == 1:
         return forms[0]

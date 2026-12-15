@@ -1,0 +1,24 @@
+{# خطة اليوم من المساعد. يحتاج plan = {day, items, left} #}
+{% set plan = r.plan if r is defined and r.plan else plan %}
+<ol class="plan-list plan-ai">
+  {% for item in plan["items"] %}
+    <li class="{{ 'is-fixed' if item.fixed else 'is-new' }}" style="--tag: var(--{{ 'line' if item.fixed else 'flow' }})">
+      <time>{{ clock(item.start) }}</time>
+      <span class="plan-title">{{ item.task.title }} <span class="muted">· {{ item.task.subject }}</span></span>
+      <span class="muted nowrap">{{ count_label(item.end - item.start, 'minute') }}</span>
+      <span class="plan-tag">{{ _('موعدها محدد') if item.fixed else _('جديد') }}</span>
+    </li>
+  {% endfor %}
+</ol>
+{% if plan["items"]|selectattr('fixed', 'equalto', false)|list %}
+  <form method="post" action="{{ url_for('apply_plan') }}" class="plan-apply">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="day" value="{{ plan.day.isoformat() }}">
+    {% for item in plan["items"] if not item.fixed %}
+      <input type="hidden" name="task_id" value="{{ item.task.id }}">
+      <input type="hidden" name="start" value="{{ hhmm(item.start) }}">
+      <input type="hidden" name="end" value="{{ hhmm(item.end) }}">
+    {% endfor %}
+    <button class="btn btn-primary btn-sm" type="submit">{{ _('حط الخطة في جدولي') }}</button>
+  </form>
+{% endif %}

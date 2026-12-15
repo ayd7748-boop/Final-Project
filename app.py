@@ -33,6 +33,7 @@ from flask import (
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import assistant as helper
 from i18n import LANGS, _, count_label, current_lang, day_label, month_name, pick_lang, time_label, weekday_name
 from mailer import REASONS as MAIL_REASONS, mail_settings, send_contact_email
 from storage import open_store
@@ -66,6 +67,7 @@ ACTIONS = {
     "delete_task": ("حذف مهمة", "delete"),
     "contact": ("أرسل رسالة تواصل", "mail"),
     "focus": ("أنهى جلسة تركيز", "done"),
+    "assistant_plan": ("طبّق خطة المساعد", "edit"),
 }
 
 # نفس الأحداث بصيغة المتكلم لصفحة "السجل" الخاصة بالمستخدم
@@ -74,7 +76,7 @@ MY_ACTIONS = {
     "logout": "سجّلت الخروج", "add_subject": "أضفت تصنيف", "delete_subject": "حذفت تصنيف",
     "move_subject": "نقلت تصنيف", "add_task": "أضفت مهمة", "complete_task": "أنجزت مهمة",
     "reopen_task": "أعدت فتح مهمة", "delete_task": "حذفت مهمة", "contact": "أرسلت رسالة",
-    "focus": "أنهيت جلسة تركيز",
+    "focus": "أنهيت جلسة تركيز", "assistant_plan": "طبّقت خطة المساعد على جدولك",
 }
 
 
@@ -122,6 +124,7 @@ JS_STRINGS = [
     "تركيز", "استراحة قصيرة", "استراحة طويلة", "ابدأ", "إيقاف مؤقت", "كمّل",
     "انتهت جلسة التركيز! خذ استراحة.", "انتهت الاستراحة. يلا نركز!", "تم حفظ الجلسة: {minutes} دقيقة",
     "ما قدرنا نحفظ الجلسة. تأكد من الإنترنت.", "دقيقة", "StudyFlow · تركيز",
+    "المساعد يكتب…", "ما قدرت أرد الحين. حاول مرة ثانية.",
 ]
 
 
@@ -140,7 +143,7 @@ def clock_label(hhmm):
     return time_label(datetime.strptime(hhmm, "%H:%M"))
 
 
-app.jinja_env.globals["clock_label"] = clock_label
+app.jinja_env.globals.update(clock_label=clock_label, clock=helper.clock, hhmm=helper.hhmm)
 
 
 def group_label(name):
@@ -519,8 +522,9 @@ def dashboard():
     today = local_today().isoformat()
     today_plan = sorted((t for t in tasks if t["due_date"] == today and t["due_time"]), key=task_sort_key)
     focus_today = sum(f["minutes"] for f in my_focus_sessions() if f["local"].date() == local_today())
+    suggestion = helper.suggest_next(tasks, datetime.now(RIYADH))
     return render_template("dashboard.html", stats=stats, upcoming_tasks=pending[:5], subjects=subjects,
-                           today_plan=today_plan, focus_today=focus_today)
+                           today_plan=today_plan, focus_today=focus_today, suggestion=suggestion)
 
 
 @app.get("/subjects")
@@ -599,6 +603,97 @@ def schedule():
         is_this_week=start == week_start(today), subjects=my_subjects(),
         total_minutes=(last_hour - first_hour) * 60, now_top=now_top if 0 <= now_top < (last_hour - first_hour) * 60 else None,
     )
+
+
+# ---------- المساعد الذكي ----------
+def assistant_data():
+    """يجمع بيانات المستخدم الحالي اللي يحتاجها المساعد (assistant.py)."""
+    tasks = []
+    for t in store().all("tasks", user_id=g.user["id"]):
+        tasks.append({**t, "done_local": to_local(t["done_at"]) if t["done"] else None})
+    return {"tasks": tasks, "focus": my_focus_sessions(), "subjects": store().all("subjects", user_id=g.user["id"]),
+            "now": datetime.now(RIYADH)}
+
+
+def resolve_links(links):
+    """يحوّل روابط المساعد [(النوع، النص، معلومة)] إلى [(النص، الرابط)]."""
+    result = []
+    for link in links:
+        kind, label = link[0], link[1]
+        if kind == "ask":
+            result.append((label, url_for("assistant", q=label)))
+        elif kind == "focus":
+            task_id = link[2] if len(link) > 2 else None
+            result.append((label, url_for("focus", task=task_id) if task_id else url_for("focus")))
+        elif kind in ("tasks", "schedule", "subjects", "contact"):
+            result.append((label, url_for(kind)))
+    return result
+
+
+def render_reply(question, data):
+    """جواب المساعد على سؤال واحد، جاهز للعرض (HTML)."""
+    result = helper.answer(question, data)
+    result["links"] = resolve_links(result["links"])
+    return render_template("_assistant_reply.html", q=question, r=result)
+
+
+@app.get("/assistant")
+@login_required
+def assistant():
+    """صفحة المساعد: اقتراح الحين، وخطة اليوم، والملاحظات، والمحادثة."""
+    data = assistant_data()
+    question = request.args.get("q", "").strip()[:200]
+    return render_template(
+        "assistant.html", suggestion=helper.suggest_next(data["tasks"], data["now"]),
+        plan=helper.plan_day(data["tasks"], data["now"]), notes=helper.insights(data["tasks"], data["focus"], data["now"]),
+        today=data["now"].date(), questions=helper.suggested_questions(),
+        first_reply=render_reply(question, data) if question else "",
+    )
+
+
+@app.get("/assistant/ask")
+@login_required
+def assistant_ask():
+    """يرد على سؤال من المحادثة (JavaScript). يرجع JSON فيه الرد كـ HTML."""
+    question = request.args.get("q", "").strip()[:200]
+    return jsonify(ok=True, html=render_reply(question, assistant_data()))
+
+
+@app.post("/assistant/plan")
+@login_required
+def apply_plan():
+    """يطبّق خطة المساعد: يحط لكل مهمة في الخطة تاريخ ووقت ومدة، فتطلع في الجدول.
+
+    يتأكد إن كل مهمة للمستخدم الحالي، وما لها وقت (أو وقتها فات لأنها متأخرة)، وإن اليوم هو اليوم أو بكرة،
+    والأوقات صحيحة.
+    """
+    today = local_today()
+    day = clean_date(request.form.get("day"))
+    if day not in (today.isoformat(), (today + timedelta(days=1)).isoformat()):
+        flash(_("الخطة قديمة. حدّث الصفحة وجرب مرة ثانية."), "error")
+        return redirect(url_for("assistant"))
+    ids = request.form.getlist("task_id")
+    starts = request.form.getlist("start")
+    ends = request.form.getlist("end")
+    applied = 0
+    for task_id, start, end in zip(ids, starts, ends):
+        task = store().get("tasks", int(task_id)) if task_id.isdigit() else None
+        begin, finish = clean_time(start), clean_time(end)
+        if task is None or task["user_id"] != g.user["id"] or task["done"] or not begin or not finish:
+            continue
+        if task["due_time"] and task["due_date"] >= today.isoformat():
+            continue                                    # لها وقت جاي: ما نغيّره
+        length = minutes_of(finish) - minutes_of(begin)
+        if length <= 0:
+            continue
+        store().update("tasks", task["id"], due_date=day, due_time=begin, duration=clean_duration(length))
+        applied += 1
+    if applied:
+        log_event("assistant_plan", count_label(applied))
+        flash(_("تم! حطيت {n} في جدولك.", n=count_label(applied)), "success")
+        return redirect(url_for("schedule", week=day))
+    flash(_("ما فيه مهام تنضاف للجدول."), "error")
+    return redirect(url_for("assistant"))
 
 
 # ---------- مؤقت التركيز ----------

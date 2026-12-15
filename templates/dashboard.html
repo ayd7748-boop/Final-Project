@@ -40,6 +40,13 @@
   </div>
 </section>
 
+{% if suggestion %}
+  <a class="ai-tip" href="{{ url_for('assistant') }}">
+    <span class="ai-tip-icon" aria-hidden="true">✨</span>
+    <span><strong>{{ _('المساعد يقترح:') }}</strong> {{ _('ابدأ في «{title}».', title=suggestion.task.title) }} <span class="muted">{{ suggestion.reason }}</span></span>
+  </a>
+{% endif %}
+
 <dl class="stats stats-4">
   <div><dt>{{ _('التصنيفات') }}</dt><dd>{{ stats.subjects or subjects|length }}</dd></div>
   <div><dt>{{ _('متبقية') }}</dt><dd data-stat="pending">{{ pending }}</dd></div>

@@ -46,7 +46,8 @@
       <nav class="nav" aria-label="{{ _('التنقل الرئيسي') }}">
         {% if g.user %}
           {% for endpoint, label in [('dashboard', _('لوحة التحكم')), ('subjects', _('التصنيفات')), ('tasks', _('المهام')),
-                                     ('schedule', _('الجدول')), ('focus', _('مؤقت التركيز')), ('history', _('السجل'))] %}
+                                     ('schedule', _('الجدول')), ('focus', _('مؤقت التركيز')), ('assistant', _('المساعد الذكي')),
+                                     ('history', _('السجل'))] %}
             <a href="{{ url_for(endpoint) }}" {% if ep == endpoint %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
           {% endfor %}
         {% else %}
