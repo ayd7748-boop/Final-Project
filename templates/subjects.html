@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+
+{% block title %}المواد{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>المواد</h1>
+    <p class="muted">أضف موادك الدراسية ثم اربط بها مهامك.</p>
+  </div>
+</header>
+
+<form class="inline-form js-validate-form" method="post" action="{{ url_for('add_subject') }}">
+  <div class="field grow">
+    <label for="subject-name">اسم المادة</label>
+    <input id="subject-name" name="name" type="text" maxlength="40" required placeholder="مثال: الأحياء" data-required="اكتب اسم المادة">
+  </div>
+  <div class="field">
+    <label for="subject-color">اللون</label>
+    <input id="subject-color" name="color" type="color" value="#3B5BDB">
+  </div>
+  <button class="btn btn-primary" type="submit">إضافة مادة</button>
+</form>
+
+{% if subjects %}
+  <ul class="subject-grid">
+    {% for s in subjects %}
+      {% set count = s.task_count or 0 %}
+      {% set sdone = s.done_count or 0 %}
+      {% set sp = (((sdone / count) * 100)|round|int) if count else 0 %}
+      <li class="subject-card" style="--tag: {{ s.color }}">
+        <h2>{{ s.name }}</h2>
+        <p class="muted">
+          {% if count %}أنجزت {{ sdone }} من {{ count }} مهمة{% else %}لا توجد مهام لهذه المادة{% endif %}
+        </p>
+        <span class="meter" aria-hidden="true"><span style="--p: {{ sp }}%"></span></span>
+        <div class="card-actions">
+          <a class="link" href="{{ url_for('tasks', subject=s.name) }}">عرض المهام</a>
+          <form class="js-delete-form" method="post"
+                action="{{ url_for('delete_subject', subject_id=s.id) }}"
+                data-confirm="حذف مادة «{{ s.name }}»؟">
+            <button class="link link-danger" type="submit">حذف</button>
+          </form>
+        </div>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <p class="empty">لا توجد مواد بعد. اكتب اسم مادتك في الأعلى واضغط «إضافة مادة».</p>
+{% endif %}
+{% endblock %}

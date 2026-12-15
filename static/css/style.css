@@ -1,0 +1,442 @@
+/* ==========================================================
+   StudyFlow — style.css
+   فكرة التصميم: دفتر مذاكرة. ورق مربعات خفيف + قلم تحديد أصفر.
+   قلم التحديد هو العنصر المميز الوحيد: شريط التقدم، المهمة المكتملة، الشعار.
+   ========================================================== */
+
+/* ---------- 1) المتغيرات ---------- */
+:root {
+  --paper:    #F4F6FA;
+  --surface:  #FFFFFF;
+  --ink:      #172033;
+  --muted:    #5A667A;
+  --line:     #DCE2EC;
+  --flow:     #0CA678;
+  --flow-dk:  #087F5B;
+  --mark:     #FFE066;
+  --danger:   #C2255C;
+  --radius:   10px;
+  --font: "Readex Pro", "Segoe UI", Tahoma, system-ui, sans-serif;
+}
+
+/* ---------- 2) الأساسيات ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  font-family: var(--font);
+  font-size: 1rem;
+  line-height: 1.75;
+  color: var(--ink);
+  background-color: var(--paper);
+  /* ورق مربعات خفيف */
+  background-image:
+    linear-gradient(rgba(23, 32, 51, .045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(23, 32, 51, .045) 1px, transparent 1px);
+  background-size: 28px 28px;
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+h1, h2 { margin: 0; line-height: 1.4; font-weight: 600; }
+h1 { font-size: 1.9rem; }
+h2 { font-size: 1.15rem; }
+p  { margin: 0; }
+ul { list-style: none; margin: 0; padding: 0; }
+
+a { color: inherit; }
+.muted { color: var(--muted); }
+
+:focus-visible { outline: 3px solid var(--flow); outline-offset: 2px; }
+
+/* ---------- 3) الشعار وقلم التحديد ---------- */
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  direction: ltr;
+  font-weight: 600;
+  font-size: 1.35rem;
+  text-decoration: none;
+  color: var(--ink);
+}
+.brand img { display: block; border-radius: 9px; }
+.brand b { font-weight: 600; color: var(--flow); }
+
+/* ---------- 4) القائمة الجانبية ---------- */
+.sidebar {
+  min-height: 100vh;
+  background: var(--surface);
+  border-inline-end: 1px solid var(--line);
+}
+/* المحتوى يثبت وأنت تمرّر، والخلفية البيضاء تمتد لآخر الصفحة */
+.sidebar-inner {
+  position: sticky;
+  top: 0;
+  padding: 28px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  align-items: flex-start;
+}
+.nav { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.nav a {
+  padding: 10px 14px;
+  border-radius: 8px;
+  text-decoration: none;
+  color: var(--muted);
+  font-weight: 400;
+}
+.nav a:hover { background: var(--paper); color: var(--ink); }
+.nav a.active { background: var(--ink); color: #fff; font-weight: 500; }
+
+/* الشريط العلوي (جوال فقط) */
+.topbar { display: none; }
+
+/* ---------- 5) المحتوى ---------- */
+.content {
+  padding: 40px clamp(20px, 4vw, 56px) 64px;
+  max-width: 1080px;
+  width: 100%;
+}
+
+.page-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 14px;
+}
+
+.link {
+  color: var(--flow-dk);
+  font-weight: 500;
+  font: inherit;
+  font-size: .95rem;
+  text-decoration: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.link:hover { color: var(--flow); text-decoration: underline; text-underline-offset: 4px; }
+.link-danger { color: var(--danger); }
+
+/* ---------- 6) الأزرار والنماذج ---------- */
+.btn {
+  font: inherit;
+  font-weight: 500;
+  min-height: 44px;
+  padding: 8px 20px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  transition: background-color .15s;
+}
+.btn-primary { background: var(--flow); color: #fff; }
+.btn-primary:hover { background: var(--flow-dk); }
+.btn-primary:disabled { background: var(--line); color: var(--muted); cursor: not-allowed; }
+.btn-ghost { background: transparent; border-color: var(--line); color: var(--ink); }
+.btn-ghost:hover { background: var(--paper); }
+
+.field { display: grid; gap: 6px; align-content: start; }
+.field label { font-size: .9rem; color: var(--muted); font-weight: 500; }
+.field.grow { flex: 1 1 220px; }
+
+input, select {
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  width: 100%;
+}
+input[type="color"] { padding: 4px; width: 64px; cursor: pointer; }
+input:hover, select:hover { border-color: #b9c3d3; }
+
+.inline-form, .toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: flex-end;
+  margin-bottom: 28px;
+}
+.toolbar .field:not(.grow) { min-width: 150px; }
+
+.hint { color: var(--muted); font-size: .95rem; }
+
+/* ---------- 7) لوحة التحكم ---------- */
+.hero { margin-bottom: 28px; }
+.hero-line { font-size: 1.35rem; margin-bottom: 14px; }
+.hero-line strong { font-weight: 600; }
+
+/* شريط التقدم = ضربة قلم تحديد */
+.progress {
+  height: 18px;
+  background: var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.progress-fill {
+  display: block;
+  height: 100%;
+  width: var(--p);
+  background: var(--mark);
+  border-radius: 3px 9px 4px 10px / 5px 8px 6px 9px;
+  transition: width .4s ease;
+}
+/* حركة وحيدة عند فتح الصفحة */
+.hero .progress-fill { animation: sweep .9s cubic-bezier(.2, .7, .2, 1); }
+@keyframes sweep { from { width: 0; } }
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 0 0 40px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.stats > div { padding: 16px 22px; }
+.stats > div + div { border-inline-start: 1px solid var(--line); }
+.stats dt { color: var(--muted); font-size: .9rem; }
+.stats dd { margin: 0; font-size: 1.7rem; font-weight: 600; line-height: 1.4; }
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 40px;
+}
+
+/* ---------- 8) قائمة المهام ---------- */
+.task-list {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.task {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.task:last-child { border-bottom: 0; }
+
+.task-body { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.task-title { font-weight: 500; overflow-wrap: anywhere; width: fit-content; }
+.task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  font-size: .85rem;
+  color: var(--muted);
+}
+
+/* زر الإكمال */
+.check {
+  position: relative;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--muted);
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color .15s, border-color .15s;
+}
+.check:hover { border-color: var(--flow); }
+.is-done .check { background: var(--flow); border-color: var(--flow); }
+.is-done .check::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 3px;
+  width: 6px;
+  height: 12px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+/* المهمة المكتملة = تمييز بقلم التحديد */
+.is-done .task-title {
+  color: var(--muted);
+  background: linear-gradient(transparent 40%, var(--mark) 40%, var(--mark) 72%, transparent 72%);
+}
+
+.tag { display: inline-flex; align-items: center; gap: 6px; }
+.tag::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--tag, var(--muted));
+}
+.prio-high { color: var(--danger); font-weight: 500; }
+.due.overdue { color: var(--danger); font-weight: 500; }
+
+.icon-btn {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.icon-btn:hover { background: #fde8ef; color: var(--danger); }
+
+.empty {
+  padding: 28px 20px;
+  text-align: center;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px dashed #c3ccda;
+  border-radius: var(--radius);
+}
+
+/* ---------- 9) المواد ---------- */
+.subject-rows { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.subject-rows li + li { border-top: 1px solid var(--line); }
+.subject-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 12px;
+  padding: 14px 18px;
+  text-decoration: none;
+  border-inline-start: 6px solid var(--tag);
+}
+.subject-row:hover { background: var(--paper); }
+.subject-name { font-weight: 500; }
+.subject-count { color: var(--muted); font-size: .9rem; }
+.subject-row .meter { grid-column: 1 / -1; }
+
+.meter { display: block; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.meter > span { display: block; height: 100%; width: var(--p); background: var(--tag, var(--flow)); }
+
+.subject-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 16px;
+}
+.subject-card {
+  display: grid;
+  gap: 10px;
+  padding: 18px 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-inline-start: 6px solid var(--tag);
+  border-radius: var(--radius);
+}
+.card-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 4px; }
+
+/* ---------- 10) النافذة المنبثقة ---------- */
+dialog {
+  width: calc(100% - 32px);
+  max-width: 460px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--surface);
+}
+dialog::backdrop { background: rgba(23, 32, 51, .45); }
+dialog[open] { animation: pop .16s ease-out; }
+@keyframes pop { from { opacity: 0; transform: translateY(8px); } }
+
+.dialog-form { display: grid; gap: 18px; padding: 24px; }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px; }
+
+/* ---------- 11) رسائل التنبيه ---------- */
+.flashes { margin-bottom: 20px; }
+.flash {
+  padding: 12px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  transition: opacity .3s;
+}
+.flash + .flash { margin-top: 8px; }
+.flash-success { border-color: #9fd8ae; background: #effaf2; }
+.flash-error   { border-color: #f0a3bd; background: #fdf0f4; color: var(--danger); }
+.flash.hide { opacity: 0; }
+
+/* ---------- 12) الجوال ---------- */
+@media (max-width: 860px) {
+  body { grid-template-columns: minmax(0, 1fr); }
+
+  .topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    height: 58px;
+    padding: 0 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+  .menu-btn {
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: transparent;
+    display: grid;
+    place-content: center;
+    gap: 4px;
+    cursor: pointer;
+  }
+  .menu-btn span { display: block; width: 18px; height: 2px; background: var(--ink); }
+
+  .sidebar {
+    display: none;
+    position: fixed;
+    inset: 58px 0 auto 0;
+    z-index: 9;
+    min-height: 0;
+    padding: 12px 16px 16px;
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .sidebar.open { display: block; }
+  .sidebar-inner { position: static; padding: 0; }
+  .sidebar .brand { display: none; }
+
+  .content { padding-top: 28px; }
+  h1 { font-size: 1.6rem; }
+  .split { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .stats > div { padding: 14px 14px; }
+  .field-row { grid-template-columns: 1fr; }
+}
+
+/* ---------- 13) تقليل الحركة ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

@@ -1,0 +1,88 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import task_item %}
+
+{% block title %}لوحة التحكم{% endblock %}
+
+{% block content %}
+{# أرقام آمنة حتى لو لم يرسلها الـ Backend #}
+{% set total = stats.total or 0 %}
+{% set done = stats.done or 0 %}
+{% set pending = stats.pending if stats.pending is not none else (total - done) %}
+{% set percent = (((done / total) * 100)|round|int) if total else 0 %}
+
+{# قاموس الألوان: اسم المادة ← لونها #}
+{% set colors = {} %}
+{% for s in subjects %}{% set _ = colors.update({s.name: s.color}) %}{% endfor %}
+
+<header class="page-head">
+  <div>
+    <h1>لوحة التحكم</h1>
+    <p class="muted" id="today-label"></p>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('tasks', new=1) }}">مهمة جديدة</a>
+</header>
+
+<section class="hero" aria-label="تقدمك">
+  <p class="hero-line">
+    {% if total %}
+      أنجزت <strong data-stat="done">{{ done }}</strong> من <strong data-stat="total">{{ total }}</strong> مهمة
+      (<span data-stat="percent">{{ percent }}</span>%)
+    {% else %}
+      لا توجد مهام بعد. أضف أول مهمة لتبدأ.
+    {% endif %}
+  </p>
+  <div class="progress" role="progressbar" aria-label="نسبة إنجاز المهام"
+       aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ percent }}">
+    <span class="progress-fill" id="hero-fill" style="--p: {{ percent }}%"></span>
+  </div>
+</section>
+
+<dl class="stats">
+  <div><dt>المواد</dt><dd>{{ stats.subjects or subjects|length }}</dd></div>
+  <div><dt>متبقية</dt><dd data-stat="pending">{{ pending }}</dd></div>
+  <div><dt>مكتملة</dt><dd data-stat="done">{{ done }}</dd></div>
+</dl>
+
+<div class="split">
+  <section aria-labelledby="upcoming-h">
+    <div class="section-head">
+      <h2 id="upcoming-h">المهام القادمة</h2>
+      <a class="link" href="{{ url_for('tasks') }}">كل المهام</a>
+    </div>
+
+    {% if upcoming_tasks %}
+      <ul class="task-list">
+        {% for t in upcoming_tasks %}{{ task_item(t, colors) }}{% endfor %}
+      </ul>
+    {% else %}
+      <p class="empty">لا توجد مهام قادمة. <a class="link" href="{{ url_for('tasks', new=1) }}">أضف مهمة</a> لتظهر هنا.</p>
+    {% endif %}
+  </section>
+
+  <section aria-labelledby="subjects-h">
+    <div class="section-head">
+      <h2 id="subjects-h">موادك</h2>
+      <a class="link" href="{{ url_for('subjects') }}">إدارة المواد</a>
+    </div>
+
+    {% if subjects %}
+      <ul class="subject-rows">
+        {% for s in subjects %}
+          {% set count = s.task_count or 0 %}
+          {% set sdone = s.done_count or 0 %}
+          {% set sp = (((sdone / count) * 100)|round|int) if count else 0 %}
+          <li>
+            <a href="{{ url_for('tasks', subject=s.name) }}" class="subject-row" style="--tag: {{ s.color }}">
+              <span class="subject-name">{{ s.name }}</span>
+              <span class="subject-count">{{ sdone }}/{{ count }}</span>
+              <span class="meter" aria-hidden="true"><span style="--p: {{ sp }}%"></span></span>
+            </a>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="empty">لم تضف أي مادة بعد. <a class="link" href="{{ url_for('subjects') }}">أضف مادتك الأولى</a>.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

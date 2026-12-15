@@ -1,0 +1,37 @@
+{# عناصر قابلة لإعادة الاستخدام في أكثر من صفحة #}
+
+{% macro priority_label(p) -%}
+{{ {'high': 'عالية', 'medium': 'متوسطة', 'low': 'منخفضة'}.get(p, 'متوسطة') }}
+{%- endmacro %}
+
+{# سطر مهمة واحد. t = المهمة، colors = قاموس {اسم المادة: لونها} #}
+{% macro task_item(t, colors) %}
+<li class="task{{ ' is-done' if t.done }}"
+    data-id="{{ t.id }}"
+    data-title="{{ t.title|lower }}"
+    data-subject="{{ t.subject }}"
+    data-done="{{ 'true' if t.done else 'false' }}"
+    data-due="{{ t.due_date or '' }}">
+
+  <form class="js-toggle-form" method="post" action="{{ url_for('toggle_task', task_id=t.id) }}">
+    <button class="check" type="submit"
+            aria-pressed="{{ 'true' if t.done else 'false' }}"
+            aria-label="تبديل حالة المهمة: {{ t.title }}"></button>
+  </form>
+
+  <div class="task-body">
+    <span class="task-title">{{ t.title }}</span>
+    <span class="task-meta">
+      <span class="tag" style="--tag: {{ colors.get(t.subject, '#8A94A6') }}">{{ t.subject }}</span>
+      {% if t.due_date %}<time class="due" datetime="{{ t.due_date }}">{{ t.due_date }}</time>{% endif %}
+      <span class="prio prio-{{ t.priority }}">{{ priority_label(t.priority) }}</span>
+    </span>
+  </div>
+
+  <form class="js-delete-form" method="post"
+        action="{{ url_for('delete_task', task_id=t.id) }}"
+        data-confirm="حذف المهمة «{{ t.title }}»؟">
+    <button class="icon-btn" type="submit" aria-label="حذف المهمة: {{ t.title }}">×</button>
+  </form>
+</li>
+{% endmacro %}
