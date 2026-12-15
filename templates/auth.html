@@ -1,0 +1,55 @@
+{% extends 'base.html' %}
+
+{% set is_register = mode == 'register' %}
+{% block title %}{{ 'إنشاء حساب' if is_register else 'تسجيل الدخول' }}{% endblock %}
+
+{% block content %}
+<div class="auth">
+  <section class="auth-intro">
+    <img src="{{ url_for('static', filename='img/logo.svg') }}" alt="" width="64" height="64">
+    <h1>نظّم يومك، وتابع إنجازك.</h1>
+    <ul class="ticks">
+      <li>رتّب مهامك في تصنيفات ومجموعات</li>
+      <li>تابع نسبة إنجازك يومًا بيوم</li>
+      <li>سجل كامل لكل ما أنجزته</li>
+    </ul>
+    <p class="muted">للطلاب والموظفين وأي أحد عنده مهام يبي يخلصها.</p>
+  </section>
+
+  <form class="auth-card js-validate-form" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <h2>{{ 'أنشئ حسابك' if is_register else 'أهلًا من جديد' }}</h2>
+    <p class="muted">{{ 'دقيقة وحدة وتبدأ.' if is_register else 'سجّل دخولك لتكمل من حيث وقفت.' }}</p>
+
+    <div class="field">
+      <label for="username">اسم المستخدم</label>
+      <input id="username" name="username" type="text" value="{{ username }}" required maxlength="20"
+             autocomplete="username" autocapitalize="off" spellcheck="false" data-required="اكتب اسم المستخدم">
+      {% if is_register %}<small class="hint">3 إلى 20 حرفًا، بدون مسافات. لا تستخدم اسمك الحقيقي.</small>{% endif %}
+    </div>
+
+    <div class="field">
+      <label for="password">كلمة المرور</label>
+      <input id="password" name="password" type="password" required minlength="6" maxlength="128"
+             autocomplete="{{ 'new-password' if is_register else 'current-password' }}">
+    </div>
+
+    {% if is_register %}
+      <div class="field">
+        <label for="confirm">تأكيد كلمة المرور</label>
+        <input id="confirm" name="confirm" type="password" required minlength="6" maxlength="128" autocomplete="new-password">
+      </div>
+    {% endif %}
+
+    <button class="btn btn-primary btn-block" type="submit">{{ 'إنشاء الحساب' if is_register else 'دخول' }}</button>
+
+    <p class="auth-switch">
+      {% if is_register %}
+        عندك حساب؟ <a class="link" href="{{ url_for('login') }}">سجّل الدخول</a>
+      {% else %}
+        ما عندك حساب؟ <a class="link" href="{{ url_for('register') }}">أنشئ حسابًا مجانًا</a>
+      {% endif %}
+    </p>
+  </form>
+</div>
+{% endblock %}

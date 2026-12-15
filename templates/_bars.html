@@ -1,0 +1,10 @@
+{# رسم أعمدة بسيط. يحتاج chart = قائمة {label, full, count, height} #}
+<div class="bars" role="img" aria-label="{% for c in chart %}{{ c.full }}: {{ c.count }}{{ '، ' if not loop.last }}{% endfor %}">
+  {% for c in chart %}
+    <div class="bar" tabindex="0" data-tip="{{ c.full }}: {{ c.count }}">
+      <span class="bar-value">{{ c.count if c.count else '' }}</span>
+      <span class="bar-fill{{ ' is-zero' if not c.count }}" style="--h: {{ c.height }}"></span>
+      <span class="bar-label">{{ c.label }}</span>
+    </div>
+  {% endfor %}
+</div>

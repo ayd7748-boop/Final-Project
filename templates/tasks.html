@@ -4,7 +4,7 @@
 {% block title %}المهام{% endblock %}
 
 {% block content %}
-{# قاموس الألوان: اسم المادة ← لونها #}
+{# قاموس الألوان: اسم التصنيف ← لونه #}
 {% set colors = {} %}
 {% for s in subjects %}{% set _ = colors.update({s.name: s.color}) %}{% endfor %}
 
@@ -23,9 +23,9 @@
       <input id="filter-q" type="search" placeholder="ابحث في عناوين المهام">
     </div>
     <div class="field">
-      <label for="filter-subject">المادة</label>
+      <label for="filter-subject">التصنيف</label>
       <select id="filter-subject">
-        <option value="">كل المواد</option>
+        <option value="">كل التصنيفات</option>
         {% for s in subjects %}<option value="{{ s.name }}">{{ s.name }}</option>{% endfor %}
       </select>
     </div>
@@ -42,7 +42,7 @@
   <ul class="task-list" id="task-list">
     {% for t in tasks %}{{ task_item(t, colors) }}{% endfor %}
   </ul>
-  <p class="empty" id="filter-empty" hidden>لا توجد مهام تطابق البحث. جرّب تغيير المادة أو الحالة.</p>
+  <p class="empty" id="filter-empty" hidden>لا توجد مهام تطابق البحث. جرّب تغيير التصنيف أو الحالة.</p>
 {% else %}
   <p class="empty">لا توجد مهام بعد. اضغط «مهمة جديدة» لإضافة أول مهمة.</p>
 {% endif %}
@@ -50,22 +50,23 @@
 <!-- نافذة إضافة مهمة -->
 <dialog id="task-dialog" aria-labelledby="dialog-title">
   <form class="dialog-form js-validate-form" id="task-form" method="post" action="{{ url_for('add_task') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <h2 id="dialog-title">مهمة جديدة</h2>
 
     <div class="field">
       <label for="task-title">عنوان المهمة</label>
       <input id="task-title" name="title" type="text" maxlength="120" required
-             placeholder="مثال: حل تمارين الفصل الثالث" data-required="اكتب عنوان المهمة">
+             placeholder="مثال: مراجعة الفصل الثالث" data-required="اكتب عنوان المهمة">
     </div>
 
     <div class="field">
-      <label for="task-subject">المادة</label>
+      <label for="task-subject">التصنيف</label>
       {% if subjects %}
         <select id="task-subject" name="subject" required>
           {% for s in subjects %}<option value="{{ s.name }}">{{ s.name }}</option>{% endfor %}
         </select>
       {% else %}
-        <p class="hint">لا توجد مواد بعد. <a class="link" href="{{ url_for('subjects') }}">أضف مادة أولًا</a>.</p>
+        <p class="hint">لا توجد تصنيفات بعد. <a class="link" href="{{ url_for('subjects') }}">أضف تصنيفًا أولًا</a>.</p>
       {% endif %}
     </div>
 

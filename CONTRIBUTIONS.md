@@ -39,3 +39,19 @@ python mock_app.py
 
 ## عايض — Backend & Data Developer
 (يكتب عايض مساهمته هنا)
+
+---
+
+## إضافات تمت بمساعدة Claude (أداة ذكاء اصطناعي) — يراجعها الفريق
+
+كُتبت هذه الأجزاء بمساعدة Claude. على كل عضو مسؤول عن جزء أن يقرأ الكود ويفهمه ويعدّله، ثم يوثّق هنا ما راجعه أو غيّره بنفسه.
+
+| الملف | ما أضيف |
+|---|---|
+| `app.py` | التطبيق الحقيقي: حسابات (تسجيل ودخول)، السجل، المجموعات والفرز، صفحة المشرف السرية |
+| `storage.py` | الحفظ في CSV وفي PostgreSQL بنفس الدوال |
+| `test_app.py` | اختبارات assert |
+| `templates/auth.html` و`history.html` و`admin.html` و`guide.html` و`developers.html` و`contact.html` و`error.html` و`_bars.html` | صفحات جديدة |
+| `templates/base.html` و`subjects.html` وغيرها | تغيير «المواد» إلى «التصنيفات»، والتذييل، والحساب في القائمة |
+| `static/css/style.css` و`static/js/main.js` | تنسيق الصفحات الجديدة، وحماية CSRF، والفرز التلقائي، ونسخ الملخص |
+| `static/img/` | لوجو الفريق |

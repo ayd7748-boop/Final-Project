@@ -4,7 +4,7 @@
 {{ {'high': 'عالية', 'medium': 'متوسطة', 'low': 'منخفضة'}.get(p, 'متوسطة') }}
 {%- endmacro %}
 
-{# سطر مهمة واحد. t = المهمة، colors = قاموس {اسم المادة: لونها} #}
+{# سطر مهمة واحد. t = المهمة، colors = قاموس {اسم التصنيف: لونه} #}
 {% macro task_item(t, colors) %}
 <li class="task{{ ' is-done' if t.done }}"
     data-id="{{ t.id }}"
@@ -14,6 +14,7 @@
     data-due="{{ t.due_date or '' }}">
 
   <form class="js-toggle-form" method="post" action="{{ url_for('toggle_task', task_id=t.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button class="check" type="submit"
             aria-pressed="{{ 'true' if t.done else 'false' }}"
             aria-label="تبديل حالة المهمة: {{ t.title }}"></button>
@@ -31,6 +32,7 @@
   <form class="js-delete-form" method="post"
         action="{{ url_for('delete_task', task_id=t.id) }}"
         data-confirm="حذف المهمة «{{ t.title }}»؟">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button class="icon-btn" type="submit" aria-label="حذف المهمة: {{ t.title }}">×</button>
   </form>
 </li>

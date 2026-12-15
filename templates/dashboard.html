@@ -10,13 +10,13 @@
 {% set pending = stats.pending if stats.pending is not none else (total - done) %}
 {% set percent = (((done / total) * 100)|round|int) if total else 0 %}
 
-{# قاموس الألوان: اسم المادة ← لونها #}
+{# قاموس الألوان: اسم التصنيف ← لونه #}
 {% set colors = {} %}
 {% for s in subjects %}{% set _ = colors.update({s.name: s.color}) %}{% endfor %}
 
 <header class="page-head">
   <div>
-    <h1>لوحة التحكم</h1>
+    <h1>أهلًا {{ g.user.username }}</h1>
     <p class="muted" id="today-label"></p>
   </div>
   <a class="btn btn-primary" href="{{ url_for('tasks', new=1) }}">مهمة جديدة</a>
@@ -38,7 +38,7 @@
 </section>
 
 <dl class="stats">
-  <div><dt>المواد</dt><dd>{{ stats.subjects or subjects|length }}</dd></div>
+  <div><dt>التصنيفات</dt><dd>{{ stats.subjects or subjects|length }}</dd></div>
   <div><dt>متبقية</dt><dd data-stat="pending">{{ pending }}</dd></div>
   <div><dt>مكتملة</dt><dd data-stat="done">{{ done }}</dd></div>
 </dl>
@@ -61,8 +61,8 @@
 
   <section aria-labelledby="subjects-h">
     <div class="section-head">
-      <h2 id="subjects-h">موادك</h2>
-      <a class="link" href="{{ url_for('subjects') }}">إدارة المواد</a>
+      <h2 id="subjects-h">تصنيفاتك</h2>
+      <a class="link" href="{{ url_for('subjects') }}">إدارة التصنيفات</a>
     </div>
 
     {% if subjects %}
@@ -81,7 +81,7 @@
         {% endfor %}
       </ul>
     {% else %}
-      <p class="empty">لم تضف أي مادة بعد. <a class="link" href="{{ url_for('subjects') }}">أضف مادتك الأولى</a>.</p>
+      <p class="empty">لم تضف أي تصنيف بعد. <a class="link" href="{{ url_for('subjects') }}">أضف تصنيفك الأول</a>.</p>
     {% endif %}
   </section>
 </div>

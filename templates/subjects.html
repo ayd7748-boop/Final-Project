@@ -1,51 +1,97 @@
 {% extends 'base.html' %}
 
-{% block title %}المواد{% endblock %}
+{% block title %}التصنيفات{% endblock %}
 
 {% block content %}
 <header class="page-head">
   <div>
-    <h1>المواد</h1>
-    <p class="muted">أضف موادك الدراسية ثم اربط بها مهامك.</p>
+    <h1>التصنيفات</h1>
+    <p class="muted">رتّب مهامك في تصنيفات (مادة، مشروع، عمل، رياضة…) واجمعها في مجموعات.</p>
   </div>
 </header>
 
 <form class="inline-form js-validate-form" method="post" action="{{ url_for('add_subject') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="field grow">
-    <label for="subject-name">اسم المادة</label>
-    <input id="subject-name" name="name" type="text" maxlength="40" required placeholder="مثال: الأحياء" data-required="اكتب اسم المادة">
+    <label for="subject-name">اسم التصنيف</label>
+    <input id="subject-name" name="name" type="text" maxlength="40" required placeholder="مثال: الرياضيات أو مشروع التخرج" data-required="اكتب اسم التصنيف">
+  </div>
+  <div class="field">
+    <label for="subject-group">المجموعة</label>
+    <input id="subject-group" name="group" type="text" maxlength="40" list="group-options" placeholder="مثال: دراسة">
   </div>
   <div class="field">
     <label for="subject-color">اللون</label>
     <input id="subject-color" name="color" type="color" value="#3B5BDB">
   </div>
-  <button class="btn btn-primary" type="submit">إضافة مادة</button>
+  <button class="btn btn-primary" type="submit">إضافة تصنيف</button>
 </form>
 
-{% if subjects %}
-  <ul class="subject-grid">
-    {% for s in subjects %}
-      {% set count = s.task_count or 0 %}
-      {% set sdone = s.done_count or 0 %}
-      {% set sp = (((sdone / count) * 100)|round|int) if count else 0 %}
-      <li class="subject-card" style="--tag: {{ s.color }}">
-        <h2>{{ s.name }}</h2>
-        <p class="muted">
-          {% if count %}أنجزت {{ sdone }} من {{ count }} مهمة{% else %}لا توجد مهام لهذه المادة{% endif %}
-        </p>
-        <span class="meter" aria-hidden="true"><span style="--p: {{ sp }}%"></span></span>
-        <div class="card-actions">
-          <a class="link" href="{{ url_for('tasks', subject=s.name) }}">عرض المهام</a>
-          <form class="js-delete-form" method="post"
-                action="{{ url_for('delete_subject', subject_id=s.id) }}"
-                data-confirm="حذف مادة «{{ s.name }}»؟">
-            <button class="link link-danger" type="submit">حذف</button>
-          </form>
-        </div>
-      </li>
-    {% endfor %}
-  </ul>
+<datalist id="group-options">
+  {% for name, count in groups %}<option value="{{ name }}">{% endfor %}
+  <option value="دراسة"><option value="عمل"><option value="شخصي"><option value="مشاريع">
+</datalist>
+
+{% if total %}
+  <div class="filter-bar">
+    <nav class="chips" aria-label="المجموعات">
+      <a class="chip{{ ' is-on' if not current_group }}" href="{{ url_for('subjects', sort=sort) }}"
+         {% if not current_group %}aria-current="true"{% endif %}>الكل <span>{{ total }}</span></a>
+      {% for name, count in groups %}
+        <a class="chip{{ ' is-on' if current_group == name }}" href="{{ url_for('subjects', group=name, sort=sort) }}"
+           {% if current_group == name %}aria-current="true"{% endif %}>{{ name }} <span>{{ count }}</span></a>
+      {% endfor %}
+    </nav>
+
+    <form class="sort-form" method="get" action="{{ url_for('subjects') }}">
+      {% if current_group %}<input type="hidden" name="group" value="{{ current_group }}">{% endif %}
+      <label for="sort">ترتيب حسب</label>
+      <select id="sort" name="sort" data-autosubmit>
+        {% for key, label in sorts.items() %}
+          <option value="{{ key }}" {% if key == sort %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <noscript><button class="btn btn-ghost" type="submit">تطبيق</button></noscript>
+    </form>
+  </div>
+
+  {% for group_name, items in sections %}
+    <section class="group-section" aria-labelledby="g-{{ loop.index }}">
+      <h2 class="group-title" id="g-{{ loop.index }}">{{ group_name }} <span class="muted">{{ items|length }}</span></h2>
+      <ul class="subject-grid">
+        {% for s in items %}
+          <li class="subject-card" style="--tag: {{ s.color }}">
+            <h3>{{ s.name }}</h3>
+            <p class="muted">
+              {% if s.task_count %}أنجزت {{ s.done_count }} من {{ s.task_count }} مهمة ({{ s.percent }}%){% else %}لا توجد مهام في هذا التصنيف{% endif %}
+            </p>
+            <span class="meter" aria-hidden="true"><span style="--p: {{ s.percent }}%"></span></span>
+
+            <details class="move">
+              <summary>نقل لمجموعة أخرى</summary>
+              <form class="move-form" method="post" action="{{ url_for('move_subject', subject_id=s.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label class="visually-hidden" for="move-{{ s.id }}">المجموعة الجديدة لـ {{ s.name }}</label>
+                <input id="move-{{ s.id }}" name="group" type="text" maxlength="40" list="group-options" value="{{ s.group }}">
+                <button class="btn btn-ghost btn-sm" type="submit">حفظ</button>
+              </form>
+            </details>
+
+            <div class="card-actions">
+              <a class="link" href="{{ url_for('tasks', subject=s.name) }}">عرض المهام</a>
+              <form class="js-delete-form" method="post"
+                    action="{{ url_for('delete_subject', subject_id=s.id) }}"
+                    data-confirm="حذف تصنيف «{{ s.name }}» وكل مهامه؟">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="link link-danger" type="submit">حذف</button>
+              </form>
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endfor %}
 {% else %}
-  <p class="empty">لا توجد مواد بعد. اكتب اسم مادتك في الأعلى واضغط «إضافة مادة».</p>
+  <p class="empty">لا توجد تصنيفات بعد. اكتب اسم التصنيف ومجموعته في الأعلى واضغط «إضافة تصنيف».</p>
 {% endif %}
 {% endblock %}

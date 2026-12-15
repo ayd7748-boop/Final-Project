@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  {% block meta %}{% endblock %}
   <title>{% block title %}StudyFlow{% endblock %} — StudyFlow</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/logo.svg') }}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -12,12 +14,16 @@
 </head>
 <body>
 
-  <!-- شريط علوي يظهر على الجوال فقط -->
-  <header class="topbar">
+  {% set brand %}
     <a class="brand" href="{{ url_for('dashboard') }}">
       <img src="{{ url_for('static', filename='img/logo.svg') }}" alt="" width="34" height="34">
       <span>Study<b>Flow</b></span>
     </a>
+  {% endset %}
+
+  <!-- شريط علوي يظهر على الجوال فقط -->
+  <header class="topbar">
+    {{ brand }}
     <button class="menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="sidebar" aria-label="القائمة">
       <span></span><span></span><span></span>
     </button>
@@ -26,31 +32,61 @@
   <!-- القائمة الجانبية -->
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-inner">
-    <a class="brand" href="{{ url_for('dashboard') }}">
-      <img src="{{ url_for('static', filename='img/logo.svg') }}" alt="" width="34" height="34">
-      <span>Study<b>Flow</b></span>
-    </a>
-    <nav class="nav" aria-label="التنقل الرئيسي">
-      <a href="{{ url_for('dashboard') }}" {% if request.endpoint == 'dashboard' %}class="active" aria-current="page"{% endif %}>لوحة التحكم</a>
-      <a href="{{ url_for('subjects') }}" {% if request.endpoint == 'subjects' %}class="active" aria-current="page"{% endif %}>المواد</a>
-      <a href="{{ url_for('tasks') }}" {% if request.endpoint == 'tasks' %}class="active" aria-current="page"{% endif %}>المهام</a>
-    </nav>
+      {{ brand }}
+      <nav class="nav" aria-label="التنقل الرئيسي">
+        {% set ep = request.endpoint %}
+        {% if g.user %}
+          <a href="{{ url_for('dashboard') }}" {% if ep == 'dashboard' %}class="active" aria-current="page"{% endif %}>لوحة التحكم</a>
+          <a href="{{ url_for('subjects') }}" {% if ep == 'subjects' %}class="active" aria-current="page"{% endif %}>التصنيفات</a>
+          <a href="{{ url_for('tasks') }}" {% if ep == 'tasks' %}class="active" aria-current="page"{% endif %}>المهام</a>
+          <a href="{{ url_for('history') }}" {% if ep == 'history' %}class="active" aria-current="page"{% endif %}>السجل</a>
+        {% else %}
+          <a href="{{ url_for('login') }}" {% if ep == 'login' %}class="active" aria-current="page"{% endif %}>تسجيل الدخول</a>
+          <a href="{{ url_for('register') }}" {% if ep == 'register' %}class="active" aria-current="page"{% endif %}>إنشاء حساب</a>
+          <a href="{{ url_for('guide') }}" {% if ep == 'guide' %}class="active" aria-current="page"{% endif %}>دليل الاستخدام</a>
+        {% endif %}
+      </nav>
+
+      {% if g.user %}
+        <div class="account">
+          <span class="avatar" aria-hidden="true">{{ g.user.username[:1]|upper }}</span>
+          <span class="account-name">{{ g.user.username }}</span>
+          <form method="post" action="{{ url_for('logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="link" type="submit">خروج</button>
+          </form>
+        </div>
+      {% endif %}
     </div>
   </aside>
 
-  <main class="content">
-    {% with messages = get_flashed_messages(with_categories=true) %}
-      {% if messages %}
-        <div class="flashes" role="status">
-          {% for category, message in messages %}
-            <p class="flash flash-{{ category }}">{{ message }}</p>
-          {% endfor %}
-        </div>
-      {% endif %}
-    {% endwith %}
+  <div class="main">
+    <main class="content">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <div class="flashes" role="status">
+            {% for category, message in messages %}
+              <p class="flash flash-{{ category }}">{{ message }}</p>
+            {% endfor %}
+          </div>
+        {% endif %}
+      {% endwith %}
 
-    {% block content %}{% endblock %}
-  </main>
+      {% block content %}{% endblock %}
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-links">
+        <a href="{{ url_for('guide') }}">دليل الاستخدام</a>
+        <a href="{{ url_for('developers') }}">المطورون</a>
+        <a href="{{ url_for('contact') }}">تواصل معنا</a>
+      </div>
+      <p class="footer-note">
+        <img src="{{ url_for('static', filename='img/logo.svg') }}" alt="" width="20" height="20">
+        StudyFlow Team · 2026
+      </p>
+    </footer>
+  </div>
 
   <script src="{{ url_for('static', filename='js/main.js') }}" defer></script>
 </body>

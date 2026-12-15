@@ -1,0 +1,140 @@
+{% extends 'base.html' %}
+
+{% block meta %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block title %}لوحة المشرف{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>لوحة المشرف</h1>
+    <p class="muted">صفحة خاصة: يفتحها فقط من عنده الرابط. لا تنشر الرابط.</p>
+  </div>
+  <div class="head-actions">
+    <button class="btn btn-ghost" type="button" data-copy="#summary-text">نسخ ملخص للمشاركة</button>
+    <a class="btn btn-primary" href="{{ url_for('admin_logs_csv', token=token) }}">تنزيل السجل CSV</a>
+  </div>
+</header>
+<textarea id="summary-text" class="visually-hidden" readonly aria-hidden="true" tabindex="-1">{{ summary_text }}</textarea>
+
+<ul class="kpis">
+  {% for label, value, note in kpis %}
+    <li class="kpi">
+      <span class="kpi-label">{{ label }}</span>
+      <span class="kpi-value">{{ value }}</span>
+      <span class="kpi-note">{{ note }}</span>
+    </li>
+  {% endfor %}
+</ul>
+
+<div class="split split-even">
+  <section class="panel" aria-labelledby="daily-h">
+    <h2 id="daily-h" class="panel-title">الأحداث يوميًا · آخر 14 يومًا</h2>
+    {% include '_bars.html' %}
+  </section>
+
+  <section class="panel" aria-labelledby="types-h">
+    <h2 id="types-h" class="panel-title">أنواع الأحداث</h2>
+    {% if actions %}
+      <ul class="hbars">
+        {% for a in actions %}
+          <li>
+            <span class="hbar-name">{{ a.name }}</span>
+            <span class="hbar-track"><span class="hbar-fill" style="--w: {{ a.width }}%"></span></span>
+            <span class="hbar-count">{{ a.count }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">لا توجد أحداث بعد.</p>
+    {% endif %}
+  </section>
+</div>
+
+<section class="panel" aria-labelledby="users-h">
+  <h2 id="users-h" class="panel-title">الأكثر نشاطًا</h2>
+  {% if top_users %}
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>المستخدم</th><th>الأحداث</th><th>المهام</th><th>المنجزة</th><th>آخر نشاط</th></tr></thead>
+        <tbody>
+          {% for u in top_users %}
+            <tr>
+              <td><a class="link" href="{{ url_for('admin', token=token, user=u.name) }}">{{ u.name }}</a></td>
+              <td>{{ u.events }}</td><td>{{ u.tasks }}</td><td>{{ u.done }}</td><td class="muted">{{ u.seen }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="muted">لا يوجد مستخدمون نشطون بعد.</p>
+  {% endif %}
+</section>
+
+<section class="panel" aria-labelledby="log-h" id="log">
+  <div class="section-head">
+    <h2 id="log-h" class="panel-title">كل السجلات <span class="muted">({{ total_rows }})</span></h2>
+  </div>
+  <form class="toolbar" method="get" action="{{ url_for('admin', token=token) }}#log">
+    <div class="field">
+      <label for="f-user">المستخدم</label>
+      <select id="f-user" name="user" data-autosubmit>
+        <option value="">الكل</option>
+        {% for name in usernames %}<option value="{{ name }}" {% if name == f_user %}selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="f-action">الحدث</label>
+      <select id="f-action" name="action" data-autosubmit>
+        <option value="">الكل</option>
+        {% for key, label in action_names.items() %}<option value="{{ key }}" {% if key == f_action %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <noscript><button class="btn btn-ghost" type="submit">تطبيق</button></noscript>
+    {% if f_user or f_action %}<a class="link" href="{{ url_for('admin', token=token) }}#log">إلغاء الفلترة</a>{% endif %}
+  </form>
+
+  {% if rows %}
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>الوقت</th><th>المستخدم</th><th>الحدث</th><th>التفاصيل</th></tr></thead>
+        <tbody>
+          {% for e in rows %}
+            <tr>
+              <td class="nowrap muted">{{ e.when }}</td>
+              <td>{{ e.username or '—' }}</td>
+              <td><span class="badge badge-{{ e.kind }}">{{ e.label }}</span></td>
+              <td class="detail">{{ e.detail }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if total_rows > rows|length %}
+      <p class="table-more">
+        يظهر آخر {{ rows|length }} من {{ total_rows }} حدث.
+        {% if not show_all %}<a class="link" href="{{ url_for('admin', token=token, user=f_user or None, action=f_action or None, all=1) }}#log">عرض المزيد</a> أو{% endif %}
+        نزّل ملف CSV للسجل كاملًا.
+      </p>
+    {% endif %}
+  {% else %}
+    <p class="muted">لا توجد سجلات مطابقة.</p>
+  {% endif %}
+</section>
+
+<section class="panel" aria-labelledby="inbox-h">
+  <h2 id="inbox-h" class="panel-title">رسائل تواصل معنا</h2>
+  {% if inbox %}
+    <ul class="inbox">
+      {% for m in inbox %}
+        <li>
+          <p class="inbox-meta"><strong>{{ m.name or m.username or 'زائر' }}</strong>{% if m.username %} <span class="muted">(@{{ m.username }})</span>{% endif %} · <span class="muted">{{ m.when }}</span></p>
+          <p class="inbox-body">{{ m.body }}</p>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="muted">لا توجد رسائل بعد.</p>
+  {% endif %}
+</section>
+{% endblock %}

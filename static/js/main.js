@@ -85,7 +85,7 @@ function initFlashMessages() {
   });
 }
 
-/* ---------- 4) فلترة المهام (بحث + مادة + حالة) ---------- */
+/* ---------- 4) فلترة المهام (بحث + تصنيف + حالة) ---------- */
 function applyFilters() {
   const list = $('#task-list');
   if (!list) return;
@@ -125,7 +125,7 @@ function applyFilters() {
 function initFilters() {
   if (!$('#task-list')) return;
 
-  // لو جاء المستخدم من صفحة المواد: /tasks?subject=الرياضيات
+  // لو جاء المستخدم من صفحة التصنيفات: /tasks?subject=الرياضيات
   const wanted = new URLSearchParams(location.search).get('subject');
   if (wanted) $('#filter-subject').value = wanted;
 
@@ -171,7 +171,11 @@ async function toggleTask(form) {
   try {
     const response = await fetch(form.action, {
       method: 'POST',
-      headers: { 'X-Requested-With': 'fetch', Accept: 'application/json' },
+      headers: {
+        'X-Requested-With': 'fetch',
+        Accept: 'application/json',
+        'X-CSRF-Token': ($('meta[name="csrf-token"]') || {}).content || '',
+      },
     });
     if (!response.ok) throw new Error('bad status');
     const data = await response.json();
@@ -200,7 +204,7 @@ function initForms() {
 
     if (form.matches('.js-validate-form')) {
       // لا نقبل نصًا فارغًا أو مسافات فقط
-      $$('input[data-required]', form).forEach((input) => {
+      $$('[data-required]', form).forEach((input) => {
         input.value = input.value.trim();
         if (!input.value) {
           event.preventDefault();
@@ -235,11 +239,37 @@ function initTaskDialog() {
   if (new URLSearchParams(location.search).get('new') === '1') open();
 }
 
+/* ---------- 8) الترتيب والفلاتر تتطبق مباشرة عند الاختيار ---------- */
+function initAutoSubmit() {
+  $$('select[data-autosubmit]').forEach((select) => {
+    select.addEventListener('change', () => select.form.submit());
+  });
+}
+
+/* ---------- 9) زر نسخ ملخص الإحصائيات (صفحة المشرف) ---------- */
+function initCopyButtons() {
+  $$('[data-copy]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const text = $(button.dataset.copy).value;
+      const original = button.textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+        button.textContent = 'تم النسخ ✓';
+      } catch (err) {
+        window.prompt('انسخ الملخص:', text);
+      }
+      setTimeout(() => (button.textContent = original), 2000);
+    });
+  });
+}
+
 /* ---------- تشغيل كل شيء ---------- */
 initMobileNav();
 initFlashMessages();
 initForms();
 initFilters();
 initTaskDialog();
+initAutoSubmit();
+initCopyButtons();
 refreshDueDates();
 showTodayLabel();
