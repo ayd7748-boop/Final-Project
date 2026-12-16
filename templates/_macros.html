@@ -29,11 +29,14 @@
     <span class="task-meta">
       <span class="tag" style="--tag: {{ colors.get(t.subject, '#8A94A6') }}">{{ t.subject }}</span>
       {% if t.due_date %}<time class="due" datetime="{{ t.due_date }}">{{ t.due_date }}</time>{% endif %}
+      {% if t.repeat %}<span class="repeat" title="{{ _('كل يوم') if t.repeat == 'daily' else _('كل أسبوع') }}">↻ {{ _('كل يوم') if t.repeat == 'daily' else _('كل أسبوع') }}</span>{% endif %}
       {% if t.due_time %}<span class="clock">{{ clock_label(t.due_time) }}{% if t.duration %} · {{ count_label(t.duration, 'minute') }}{% endif %}</span>{% endif %}
       <span class="prio prio-{{ t.priority }}">{{ priority_label(t.priority) }}</span>
     </span>
   </div>
 
+  <a class="icon-btn edit-btn" href="{{ url_for('edit_task', task_id=t.id, next=request.full_path.rstrip('?')) }}"
+     title="{{ _('تعديل') }}" aria-label="{{ _('تعديل المهمة: {title}', title=t.title) }}">✎</a>
   {% if not t.done %}
     <a class="icon-btn focus-btn" href="{{ url_for('focus', task=t.id) }}" title="{{ _('ركّز عليها') }}"
        aria-label="{{ _('ابدأ مؤقت التركيز لـ: {title}', title=t.title) }}">{{ timer_icon() }}</a>
@@ -56,9 +59,21 @@
     {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
     <h2 id="dialog-title">{{ _('مهمة جديدة') }}</h2>
 
+    {{ task_fields(subjects) }}
+
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" type="button" data-close-dialog>{{ _('إلغاء') }}</button>
+      <button class="btn btn-primary" type="submit" {% if not subjects %}disabled{% endif %}>{{ _('إضافة المهمة') }}</button>
+    </div>
+  </form>
+</dialog>
+{% endmacro %}
+
+{# حقول المهمة (في نافذة الإضافة وصفحة التعديل). t = المهمة الحالية أو قاموس فاضي #}
+{% macro task_fields(subjects, t={}) %}
     <div class="field">
       <label for="task-title">{{ _('عنوان المهمة') }}</label>
-      <input id="task-title" name="title" type="text" maxlength="120" required
+      <input id="task-title" name="title" type="text" maxlength="120" required value="{{ t.title or '' }}"
              placeholder="{{ _('مثال: مراجعة الفصل الثالث') }}" data-required="{{ _('اكتب عنوان المهمة') }}">
     </div>
 
@@ -66,7 +81,7 @@
       <label for="task-subject">{{ _('التصنيف') }}</label>
       {% if subjects %}
         <select id="task-subject" name="subject" required>
-          {% for s in subjects %}<option value="{{ s.name }}">{{ s.name }}</option>{% endfor %}
+          {% for s in subjects %}<option value="{{ s.name }}" {% if s.name == t.subject %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
         </select>
       {% else %}
         <p class="hint">{{ _('لا توجد تصنيفات بعد.') }} <a class="link" href="{{ url_for('subjects') }}">{{ _('أضف تصنيفًا أولًا') }}</a>.</p>
@@ -76,14 +91,15 @@
     <div class="field-row">
       <div class="field">
         <label for="task-due">{{ _('تاريخ التسليم') }}</label>
-        <input id="task-due" name="due_date" type="date">
+        <input id="task-due" name="due_date" type="date" value="{{ t.due_date or '' }}">
       </div>
       <div class="field">
         <label for="task-priority">{{ _('الأولوية') }}</label>
         <select id="task-priority" name="priority">
-          <option value="high">{{ _('عالية') }}</option>
-          <option value="medium" selected>{{ _('متوسطة') }}</option>
-          <option value="low">{{ _('منخفضة') }}</option>
+          {% set prio = t.priority or 'medium' %}
+          <option value="high" {% if prio == 'high' %}selected{% endif %}>{{ _('عالية') }}</option>
+          <option value="medium" {% if prio == 'medium' %}selected{% endif %}>{{ _('متوسطة') }}</option>
+          <option value="low" {% if prio == 'low' %}selected{% endif %}>{{ _('منخفضة') }}</option>
         </select>
       </div>
     </div>
@@ -91,23 +107,24 @@
     <div class="field-row">
       <div class="field">
         <label for="task-time">{{ _('الوقت (اختياري)') }}</label>
-        <input id="task-time" name="due_time" type="time" step="300">
+        <input id="task-time" name="due_time" type="time" step="300" value="{{ t.due_time or '' }}">
       </div>
       <div class="field">
         <label for="task-duration">{{ _('المدة') }}</label>
         <select id="task-duration" name="duration">
           {% for m in [15, 30, 45, 60, 90, 120, 180] %}
-            <option value="{{ m }}" {% if m == 60 %}selected{% endif %}>{{ count_label(m, 'minute') }}</option>
+            <option value="{{ m }}" {% if m == ((t.duration or 60)|int) %}selected{% endif %}>{{ count_label(m, 'minute') }}</option>
           {% endfor %}
         </select>
       </div>
     </div>
-    <small class="hint">{{ _('حط وقت للمهمة عشان تطلع في الجدول في ساعتها.') }}</small>
-
-    <div class="dialog-actions">
-      <button class="btn btn-ghost" type="button" data-close-dialog>{{ _('إلغاء') }}</button>
-      <button class="btn btn-primary" type="submit" {% if not subjects %}disabled{% endif %}>{{ _('إضافة المهمة') }}</button>
+    <div class="field">
+      <label for="task-repeat">{{ _('التكرار') }}</label>
+      <select id="task-repeat" name="repeat">
+        <option value="" {% if not t.repeat %}selected{% endif %}>{{ _('بدون تكرار') }}</option>
+        <option value="daily" {% if t.repeat == 'daily' %}selected{% endif %}>{{ _('كل يوم') }}</option>
+        <option value="weekly" {% if t.repeat == 'weekly' %}selected{% endif %}>{{ _('كل أسبوع') }}</option>
+      </select>
     </div>
-  </form>
-</dialog>
+    <small class="hint">{{ _('حط وقت للمهمة عشان تطلع في الجدول في ساعتها. والمتكررة: لما تنجزها، تنضاف المرة الجاية تلقائيًا (تحتاج تاريخ).') }}</small>
 {% endmacro %}

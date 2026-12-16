@@ -823,7 +823,7 @@ textarea:hover { border-color: #b9c3d3; }
   position: absolute; inset-inline: 4px; top: calc(var(--top) * var(--row)); height: calc(var(--h) * var(--row));
   min-height: 22px; overflow: hidden; display: grid; align-content: start; gap: 0;
   padding: 3px 8px; border-radius: 6px; font-size: .75rem; line-height: 1.35;
-  background: color-mix(in srgb, var(--tag) 14%, #fff);
+  background: color-mix(in srgb, var(--tag) 14%, var(--surface));
   border-inline-start: 3px solid var(--tag);
 }
 .slot.is-done { opacity: .55; }
@@ -1077,3 +1077,56 @@ body.landing-page { display: block; overflow-x: hidden; }
   .plan-ai li { grid-template-columns: 5em minmax(0, 1fr); }
   .msg { max-width: 95%; }
 }
+
+/* ==========================================================
+   24) الوضع الداكن، والتنبيهات، وصفحة الحساب، والتعديل
+   الوضع الداكن يشتغل تلقائيًا حسب الجهاز، أو بزر 🌙 (كوكي theme).
+   ========================================================== */
+:root { --tint-green: #e6f8f0; --tint-red: #fdecf2; --tint-yellow: #fff8d6; --tint-blue: #eef2fd; --tint-purple: #f1ebfb;
+  --on-ink: #fff; --grid: rgba(23, 32, 51, .045); }
+:root[data-theme="dark"] { --paper: #0e1420; --surface: #172033; --ink: #e8edf5; --muted: #a3aec2; --line: #2a3550;
+    --flow: #12b886; --flow-dk: #38d9a9; --mark: #ffd43b; --danger: #f06595;
+    --tint-green: #12342b; --tint-red: #3a1a28; --tint-yellow: #3a3214; --tint-blue: #1b2747; --tint-purple: #2b2142;
+    --on-ink: #0e1420; --grid: rgba(255, 255, 255, .035); color-scheme: dark; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --paper: #0e1420; --surface: #172033; --ink: #e8edf5; --muted: #a3aec2; --line: #2a3550;
+    --flow: #12b886; --flow-dk: #38d9a9; --mark: #ffd43b; --danger: #f06595;
+    --tint-green: #12342b; --tint-red: #3a1a28; --tint-yellow: #3a3214; --tint-blue: #1b2747; --tint-purple: #2b2142;
+    --on-ink: #0e1420; --grid: rgba(255, 255, 255, .035); color-scheme: dark; }
+}
+body { background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); }
+.nav a.active, .chip.is-on, .mode-tab.is-on, .msg-user, .is-today .day-num { color: var(--on-ink); }
+.icon-btn:hover { background: var(--tint-red); }
+.flash-success { background: var(--tint-green); }
+.flash-error { background: var(--tint-red); }
+.event-add .event-icon, .badge-add, .mail-status.is-ok, .note-good { background: var(--tint-green); }
+.event-delete .event-icon, .event-warn .event-icon, .badge-delete, .badge-warn, .mail-status.is-off, .note-warn { background: var(--tint-red); }
+.event-edit .event-icon, .badge-edit, .note-tip { background: var(--tint-yellow); }
+.event-user .event-icon, .badge-user, .note-info { background: var(--tint-blue); }
+.event-mail .event-icon, .badge-mail { background: var(--tint-purple); }
+.ai-tip { background: linear-gradient(90deg, var(--tint-yellow), var(--surface)); border-color: color-mix(in srgb, var(--mark) 45%, var(--line)); }
+[dir="rtl"] .ai-tip { background: linear-gradient(270deg, var(--tint-yellow), var(--surface)); }
+:root[data-theme="dark"] .is-done .task-title { background: linear-gradient(transparent 40%, rgba(255, 212, 59, .3) 40%, rgba(255, 212, 59, .3) 72%, transparent 72%); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .is-done .task-title { background: linear-gradient(transparent 40%, rgba(255, 212, 59, .3) 40%, rgba(255, 212, 59, .3) 72%, transparent 72%); }
+}
+input, select, textarea { background: var(--surface); color: var(--ink); }
+
+.side-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.notify-btn { font: inherit; font-size: .9rem; cursor: pointer; }
+.account-name { text-decoration: none; color: var(--ink); }
+.account-name:hover { text-decoration: underline; }
+.edit-btn { display: grid; place-items: center; text-decoration: none; color: var(--muted); font-size: 1.05rem; }
+.edit-btn:hover { color: var(--ink); background: var(--paper); }
+.repeat { color: var(--flow-dk); font-weight: 500; }
+.edit-form { display: grid; gap: 16px; max-width: 640px; }
+.edit-subject-form { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; align-items: center; }
+.edit-subject-form label { font-size: .85rem; color: var(--muted); }
+.edit-subject-form .btn { grid-column: 1 / -1; justify-self: start; }
+.account-form { display: grid; gap: 14px; align-content: start; }
+.account-form .btn { justify-self: start; }
+.account-danger { border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); }
+.btn-danger { background: var(--danger); color: #fff; }
+.btn-danger:hover { filter: brightness(.92); }
+.small-dd { font-size: 1.05rem !important; }
+.reminder-toast { border-color: var(--mark) !important; background: var(--tint-yellow) !important; }

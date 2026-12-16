@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import task_fields %}
+
+{% block title %}{{ _('تعديل المهمة') }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>{{ _('تعديل المهمة') }}</h1>
+    <p class="muted">{{ task.title }}</p>
+  </div>
+</header>
+
+<form class="panel edit-form js-validate-form" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="next" value="{{ request.args.get('next') or request.form.get('next') or url_for('tasks') }}">
+  {{ task_fields(subjects, task) }}
+  <div class="dialog-actions">
+    <a class="btn btn-ghost" href="{{ request.args.get('next') or url_for('tasks') }}">{{ _('إلغاء') }}</a>
+    <button class="btn btn-primary" type="submit">{{ _('حفظ التعديل') }}</button>
+  </div>
+</form>
+{% endblock %}

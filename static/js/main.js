@@ -188,6 +188,7 @@ async function toggleTask(form) {
     if (!response.ok) throw new Error('bad status');
     const data = await response.json();
     setDone(task, Boolean(data.done));
+    if (data.repeated) setTimeout(() => location.reload(), 600); // مهمة متكررة: انضافت المرة الجاية
   } catch (err) {
     form.submit(); // احتياط: لو فشل الطلب نرسل النموذج بالطريقة العادية
   }
@@ -499,6 +500,55 @@ function initAssistantChat() {
   log.scrollTop = log.scrollHeight;
 }
 
+/* ---------- 12) تنبيهات المهام قبل موعدها ---------- */
+// كل دقيقة نسأل السيرفر: فيه مهمة تبدأ خلال 15 دقيقة؟ إذا فيه، نطلع رسالة في الصفحة،
+// وإذا المستخدم سمح بالإشعارات، يطلع إشعار من المتصفح حتى لو كان في تبويب ثاني.
+function initReminders() {
+  const url = window.SF_REMINDERS;
+  if (!url) return;
+  const KEY = 'studyflow-reminded';
+  let shown = {};
+  try { shown = JSON.parse(sessionStorage.getItem(KEY) || '{}'); } catch (err) { /* بدون حفظ */ }
+
+  const button = $('#notify-btn');
+  if (button && 'Notification' in window && Notification.permission === 'default') {
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      try { await Notification.requestPermission(); } catch (err) { /* المتصفح رفض */ }
+      button.hidden = true;
+    });
+  }
+
+  function toast(text) {
+    const box = $('.flashes') || Object.assign(document.createElement('div'), { className: 'flashes' });
+    if (!box.isConnected) ($('.content') || document.body).prepend(box);
+    const p = Object.assign(document.createElement('p'), { className: 'flash flash-success reminder-toast', textContent: text });
+    box.append(p);
+    setTimeout(() => { p.classList.add('hide'); setTimeout(() => p.remove(), 300); }, 12000);
+  }
+
+  async function check() {
+    try {
+      const response = await fetch(url, { headers: { 'X-Requested-With': 'fetch' } });
+      if (!response.ok) return;
+      const data = await response.json();
+      data.tasks.forEach((task) => {
+        if (shown[task.id]) return;
+        shown[task.id] = true;
+        const text = t('⏰ «{title}» تبدأ الساعة {time} (بعد {min} دقيقة)', { title: task.title, time: task.time, min: task.in });
+        toast(text);
+        if ('Notification' in window && Notification.permission === 'granted') {
+          try { new Notification('StudyFlow', { body: text }); } catch (err) { /* بعض الجوالات ما تدعمه */ }
+        }
+      });
+      try { sessionStorage.setItem(KEY, JSON.stringify(shown)); } catch (err) { /* تجاهل */ }
+    } catch (err) { /* بدون إنترنت: نجرب الدقيقة الجاية */ }
+  }
+
+  check();
+  setInterval(check, 60 * 1000);
+}
+
 /* ---------- تشغيل كل شيء ---------- */
 initMobileNav();
 initFlashMessages();
@@ -509,5 +559,6 @@ initAutoSubmit();
 initCopyButtons();
 initFocusTimer();
 initAssistantChat();
+initReminders();
 refreshDueDates();
 showTodayLabel();

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ lang }}" dir="{{ dir }}">
+<html lang="{{ lang }}" dir="{{ dir }}"{% block theme_attr %}{% if theme %} data-theme="{{ theme }}"{% endif %}{% endblock %}>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -60,12 +60,25 @@
         {% endif %}
       </nav>
 
-      {{ lang_switch }}
+      <div class="side-tools">
+        {{ lang_switch }}
+        {% set next_theme = 'light' if theme == 'dark' else 'dark' %}
+        <a class="lang-switch theme-switch" href="{{ url_for('set_theme', mode=next_theme, next=request.full_path.rstrip('?')) }}"
+           title="{{ _('الوضع الفاتح') if theme == 'dark' else _('الوضع الداكن') }}">
+          <span aria-hidden="true">{{ '☀️' if theme == 'dark' else '🌙' }}</span>
+          {{ _('الوضع الفاتح') if theme == 'dark' else _('الوضع الداكن') }}
+        </a>
+        {% if g.user %}
+          <button class="lang-switch notify-btn" type="button" id="notify-btn" hidden>
+            <span aria-hidden="true">🔔</span> {{ _('فعّل التنبيهات') }}
+          </button>
+        {% endif %}
+      </div>
 
       {% if g.user %}
         <div class="account">
           <span class="avatar" aria-hidden="true">{{ g.user.username[:1]|upper }}</span>
-          <span class="account-name">{{ g.user.username }}</span>
+          <a class="account-name" href="{{ url_for('account') }}" title="{{ _('حسابي') }}">{{ g.user.username }}</a>
           <form method="post" action="{{ url_for('logout') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button class="link" type="submit">{{ _('خروج') }}</button>
@@ -84,7 +97,7 @@
   </div>
   {% endblock %}
 
-  <script>window.SF_I18N = {{ js_strings|tojson }};</script>
+  <script>window.SF_I18N = {{ js_strings|tojson }};{% if g.user %} window.SF_REMINDERS = {{ url_for('reminders')|tojson }};{% endif %}</script>
   <script src="{{ url_for('static', filename='js/main.js') }}" defer></script>
   {% block scripts %}{% endblock %}
 </body>

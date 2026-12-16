@@ -13,7 +13,10 @@
     <h1>{{ _('المهام') }}</h1>
     <p class="muted" id="task-count" aria-live="polite"></p>
   </div>
-  <button class="btn btn-primary" type="button" data-open-dialog>{{ _('مهمة جديدة') }}</button>
+  <div class="head-actions">
+    <a class="btn btn-ghost" href="{{ url_for('export_tasks') }}">{{ _('تنزيل CSV') }}</a>
+    <button class="btn btn-primary" type="button" data-open-dialog>{{ _('مهمة جديدة') }}</button>
+  </div>
 </header>
 
 {% if tasks %}

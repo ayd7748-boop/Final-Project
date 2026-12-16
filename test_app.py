@@ -8,7 +8,7 @@ test_app.py — اختبارات assert لـ StudyFlow.
 """
 import os
 import tempfile
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 os.environ.pop("DATABASE_URL", None)
 os.environ.pop("POSTGRES_URL", None)
@@ -582,7 +582,7 @@ def test_full_flow():
     with c.session_transaction() as sess:
         sess["csrf"] = "t"
     r = c.post(f"/tasks/{tasks[0]['id']}/toggle", headers={"X-Requested-With": "fetch", "X-CSRF-Token": "t"})
-    assert r.get_json() == {"ok": True, "done": True}
+    assert r.get_json() == {"ok": True, "done": True, "repeated": False}
     assert store.get("tasks", tasks[0]["id"])["done_at"] != ""
 
     for page in ["/", "/subjects", "/subjects?group=عمل&sort=progress", "/tasks", "/history", "/history?tab=done",
@@ -642,10 +642,189 @@ def test_full_flow():
     assert 'id="scene"' in c.get("/").get_data(as_text=True)
 
 
+def test_new_helpers():
+    # التكرار
+    assert studyflow.clean_repeat("weekly") == "weekly" and studyflow.clean_repeat("daily") == "daily"
+    assert studyflow.clean_repeat("") == "" and studyflow.clean_repeat("yearly") == ""   # خاطئ: نوع مو موجود
+    assert studyflow.next_due("2026-12-15", "weekly") == "2026-12-22"
+    assert studyflow.next_due("2026-12-31", "daily") == "2027-01-01"                   # حدّي: آخر يوم في السنة
+    assert studyflow.next_due("", "daily") == "" and studyflow.next_due("2026-12-15", "") == ""
+    assert studyflow.next_due("غلط", "weekly") == ""
+    # حقول نموذج المهمة
+    form = {"title": "  مراجعة   الفصل ", "subject": "رياضيات", "due_date": "2026-12-20", "due_time": "09:00",
+            "duration": "45", "priority": "high", "repeat": "weekly"}
+    fields, error = studyflow.task_fields(form, {"رياضيات"})
+    assert error is None and fields["title"] == "مراجعة الفصل" and fields["repeat"] == "weekly" and fields["duration"] == 45
+    fields, error = studyflow.task_fields({**form, "due_date": ""}, {"رياضيات"})
+    assert fields["due_time"] == "" and fields["repeat"] == "" and fields["duration"] == 0   # حدّي: بدون تاريخ
+    assert studyflow.task_fields({**form, "subject": "مو موجود"}, {"رياضيات"})[0] is None
+    assert studyflow.task_fields({**form, "title": "   "}, {"رياضيات"})[1] is not None
+    # المهام اللي موعدها قرب (التنبيهات)
+    now = datetime(2026, 12, 15, 14, 0)
+    tasks = [{"id": 1, "title": "بعد 10", "done": False, "due_date": "2026-12-15", "due_time": "14:10"},
+             {"id": 2, "title": "بعد 15 بالضبط", "done": False, "due_date": "2026-12-15", "due_time": "14:15"},
+             {"id": 3, "title": "بعد 16", "done": False, "due_date": "2026-12-15", "due_time": "14:16"},
+             {"id": 4, "title": "فات", "done": False, "due_date": "2026-12-15", "due_time": "13:59"},
+             {"id": 5, "title": "منجزة", "done": True, "due_date": "2026-12-15", "due_time": "14:05"},
+             {"id": 6, "title": "بكرة", "done": False, "due_date": "2026-12-16", "due_time": "14:05"},
+             {"id": 7, "title": "بدون وقت", "done": False, "due_date": "2026-12-15", "due_time": ""}]
+    assert [t["id"] for t in studyflow.due_soon(tasks, now)] == [1, 2]
+    assert studyflow.due_soon([], now) == []
+    with studyflow.app.test_request_context("/", headers={"CF-Connecting-IP": "1.2.3.4"}):
+        assert studyflow.client_ip() == "1.2.3.4"
+    with studyflow.app.test_request_context("/", headers={"X-Forwarded-For": "5.6.7.8, 10.0.0.1"}):
+        assert studyflow.client_ip() == "5.6.7.8"
+
+
+def test_new_features():
+    store = studyflow.store()
+    c = client_with_csrf()
+    post(c, "/register", username="newbie", password="secret1", confirm="secret1")
+    user = store.all("users", username="newbie")[0]
+    post(c, "/subjects/add", name="علوم", group="دراسة", color="#3B5BDB")
+    post(c, "/subjects/add", name="فن", group="شخصي")
+
+    # تعديل مهمة
+    post(c, "/tasks/add", title="تجربة", subject="علوم", priority="low")
+    task = store.all("tasks", user_id=user["id"], title="تجربة")[0]
+    page = c.get(f"/tasks/{task['id']}/edit").get_data(as_text=True)
+    assert "تعديل المهمة" in page and 'value="تجربة"' in page
+    r = post(c, f"/tasks/{task['id']}/edit", title="تجربة معدّلة", subject="فن", due_date="2026-12-20",
+             due_time="10:00", duration="30", priority="high", next="/tasks")
+    assert r.status_code == 302
+    task = store.get("tasks", task["id"])
+    assert (task["title"], task["subject"], task["due_time"], task["priority"]) == ("تجربة معدّلة", "فن", "10:00", "high")
+    assert post(c, f"/tasks/{task['id']}/edit", title="", subject="فن").status_code == 400     # خاطئ: عنوان فاضي
+    assert post(c, f"/tasks/{task['id']}/edit", title="x", subject="مو موجود").status_code == 400
+    other = client_with_csrf()
+    post(other, "/register", username="other2", password="secret1", confirm="secret1")
+    assert other.get(f"/tasks/{task['id']}/edit").status_code == 404                       # مهمة غيره
+
+    # تعديل تصنيف: الاسم الجديد ينتقل لمهامه
+    science = store.all("subjects", user_id=user["id"], name="فن")[0]
+    post(c, f"/subjects/{science['id']}/edit", name="رسم", group="هوايات", color="#C2255C")
+    science = store.get("subjects", science["id"])
+    assert (science["name"], science["group"], science["color"]) == ("رسم", "هوايات", "#C2255C")
+    assert store.get("tasks", task["id"])["subject"] == "رسم"
+    post(c, f"/subjects/{science['id']}/edit", name="علوم")                                  # خاطئ: اسم مكرر
+    assert store.get("subjects", science["id"])["name"] == "رسم"
+    assert post(other, f"/subjects/{science['id']}/edit", name="x").status_code == 404
+
+    # مهمة متكررة: لما تنجز تنضاف المرة الجاية
+    post(c, "/tasks/add", title="تمرين", subject="علوم", due_date="2026-12-15", repeat="weekly")
+    weekly = store.all("tasks", user_id=user["id"], title="تمرين")[0]
+    with c.session_transaction() as sess:
+        sess["csrf"] = "t"
+    r = c.post(f"/tasks/{weekly['id']}/toggle", headers={"X-Requested-With": "fetch", "X-CSRF-Token": "t"})
+    assert r.get_json()["repeated"] is True
+    copies = store.all("tasks", user_id=user["id"], title="تمرين")
+    assert sorted(t["due_date"] for t in copies) == ["2026-12-15", "2026-12-22"]
+    assert store.get("tasks", weekly["id"])["repeat"] == ""                                # القديمة ما تتكرر مرة ثانية
+    post(c, f"/tasks/{weekly['id']}/toggle")
+    post(c, f"/tasks/{weekly['id']}/toggle")
+    assert len(store.all("tasks", user_id=user["id"], title="تمرين")) == 2
+
+    # تصدير CSV والتنبيهات والوضع الداكن
+    csv_text = c.get("/tasks/export.csv").get_data(as_text=True)
+    assert csv_text.startswith("\ufeff") and "تجربة معدّلة" in csv_text and "تمرين" in csv_text
+    assert other.get("/tasks/export.csv").get_data(as_text=True).count("\n") == 1          # غيره: العناوين بس
+    assert c.get("/reminders").get_json()["ok"] is True
+    r = c.get("/theme/dark?next=/tasks")
+    assert r.status_code == 302 and "theme=dark" in r.headers["Set-Cookie"]
+    assert 'data-theme="dark"' in c.get("/tasks").get_data(as_text=True)
+    assert 'data-theme="light"' in client_with_csrf().get("/").get_data(as_text=True)      # صفحة 3D فاتحة دايمًا
+    c.get("/theme/auto")
+    assert 'data-theme' not in c.get("/tasks").get_data(as_text=True).split(">")[0]
+    assert c.get("/theme/purple").status_code == 404
+
+    # الحساب: تغيير كلمة المرور
+    assert c.get("/account").status_code == 200
+    assert post(c, "/account", action="password", current="wrong1", password="newpass1", confirm="newpass1").status_code == 400
+    assert post(c, "/account", action="password", current="secret1", password="secret1", confirm="secret1").status_code == 400
+    assert post(c, "/account", action="password", current="secret1", password="new12", confirm="new12").status_code == 400
+    assert post(c, "/account", action="password", current="secret1", password="newpass1", confirm="newpass1").status_code == 302
+    post(c, "/logout")
+    assert post(c, "/login", username="newbie", password="secret1").status_code == 200       # القديمة ما تشتغل
+    assert post(c, "/login", username="newbie", password="newpass1").status_code == 302
+
+    # الحساب: حذف الحساب
+    post(c, "/account/delete", password="wrong", confirm="حذف")
+    assert store.get("users", user["id"]) is not None
+    post(c, "/account/delete", password="newpass1", confirm="لا")
+    assert store.get("users", user["id"]) is not None
+    post(c, "/account/delete", password="newpass1", confirm="حذف")
+    assert store.get("users", user["id"]) is None
+    for table in ("subjects", "tasks", "focus", "logs"):
+        assert store.all(table, user_id=user["id"]) == []
+    assert c.get("/tasks").status_code == 302                                              # طلع من الحساب
+
+    # على Vercel: يحوّل للموقع الرسمي على Cloudflare
+    os.environ["VERCEL"] = "1"
+    try:
+        r = c.get("/tasks?x=1")
+        assert r.status_code == 301 and r.headers["Location"] == studyflow.SITE_URL + "/tasks?x=1"
+        os.environ["KEEP_VERCEL"] = "1"
+        assert c.get("/guide").status_code == 200
+    finally:
+        os.environ.pop("VERCEL", None)
+        os.environ.pop("KEEP_VERCEL", None)
+
+
+def test_brute_force_protection():
+    store = studyflow.store()
+    for a in store.all("attempts"):
+        store.delete("attempts", id=a["id"])
+    c = client_with_csrf()
+    post(c, "/register", username="victim", password="secret1", confirm="secret1")
+    post(c, "/logout")
+    alerts = []
+    original = mailer.SEND
+    saved = {k: os.environ.pop(k, None) for k in ("MAIL_USERNAME", "MAIL_PASSWORD")}
+    os.environ["MAIL_USERNAME"], os.environ["MAIL_PASSWORD"] = "site@gmail.com", "app-pass"
+    mailer.SEND = lambda sender, password, to, email: alerts.append(email["Subject"])
+    try:
+        for i in range(studyflow.MAX_ATTEMPTS - 1):
+            assert post(c, "/login", username="victim", password=f"guess{i}").status_code == 200
+        assert alerts == []                                                                # 4 محاولات: ما فيه تنبيه
+        assert post(c, "/login", username="victim", password="guess-last").status_code == 429  # الخامسة: قفل
+        assert len(alerts) == 1 and "محاولات دخول كثيرة" in alerts[0]                      # تنبيه واحد للإيميل
+        r = post(c, "/login", username="victim", password="secret1")                        # حتى الصحيحة مقفولة
+        assert r.status_code == 429 and "انتظر" in r.get_data(as_text=True)
+        assert len(alerts) == 1                                                            # ما يتكرر التنبيه
+        assert any(e["action"] == "login_blocked" for e in store.all("logs"))
+        # بعد 10 دقائق ينفتح (نحسب الوقت كأنه بعد 11 دقيقة)
+        later = datetime.now(timezone.utc) + timedelta(minutes=studyflow.BLOCK_MINUTES + 1)
+        with studyflow.app.test_request_context("/"):
+            assert studyflow.recent_attempts("user:victim", now=later) == 0
+        assert store.all("attempts", key="user:victim") == []                              # المحاولات القديمة انمسحت
+        for a in store.all("attempts"):
+            store.delete("attempts", id=a["id"])
+        assert post(c, "/login", username="victim", password="secret1").status_code == 302  # رجع يدخل عادي
+        assert store.all("attempts", key="user:victim") == []                              # الدخول الصحيح يمسحها
+
+        # لوحة المشرف: نفس الحماية + تنبيه
+        token_url = "/admin/test-admin-token-1234567890"
+        admin = client_with_csrf()
+        for i in range(studyflow.MAX_ATTEMPTS - 1):
+            assert post(admin, token_url, username="admin", password=f"x{i}").status_code == 401
+        assert post(admin, token_url, username="admin", password="x-last").status_code == 401
+        assert len(alerts) == 2 and "لوحة المشرف" in alerts[1]
+        assert post(admin, token_url, username="admin", password="admin-pass-123").status_code == 429
+    finally:
+        mailer.SEND = original
+        for k, v in saved.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
+        for a in store.all("attempts"):
+            store.delete("attempts", id=a["id"])
+
+
 if __name__ == "__main__":
     tests = [test_validators, test_cleaners, test_percent_and_sorting, test_days, test_helpers, test_assistant, test_passwords,
-             test_i18n, test_mailer,
-             test_admin_token, test_admin_login, test_csv_store, test_full_flow]
+             test_new_helpers, test_i18n, test_mailer,
+             test_admin_token, test_admin_login, test_csv_store, test_full_flow, test_new_features,
+             test_brute_force_protection]
     for test in tests:
         test()
         print("✓", test.__name__)

@@ -58,6 +58,16 @@ def build_contact_email(message, sender, recipient):
     return email
 
 
+def build_alert_email(subject, lines, sender, recipient):
+    """إيميل تنبيه قصير للمشرف (مثل: محاولات دخول كثيرة)."""
+    email = EmailMessage()
+    email["Subject"] = f"⚠️ StudyFlow · {subject}"
+    email["From"] = formataddr(("StudyFlow", sender))
+    email["To"] = recipient
+    email.set_content("\n".join(lines))
+    return email
+
+
 def smtp_send(sender, password, recipient, email):
     """يرسل email عن طريق Gmail بمكتبة smtplib (على الجهاز و Vercel).
 
@@ -97,3 +107,17 @@ def send_contact_email(message):
         message["email_error"] = "other"
         print(f"[mailer] ما انرسل الإيميل: {type(error).__name__}")
     return False
+
+
+def send_alert_email(subject, lines):
+    """يرسل تنبيه لإيميل الموقع. يرجع True إذا انرسل. ما يرفع أخطاء أبد (التنبيه ما يوقف الموقع)."""
+    settings = mail_settings()
+    if settings is None:
+        return False
+    sender, password, recipient = settings
+    try:
+        SEND(sender, password, recipient, build_alert_email(subject, lines, sender, recipient))
+        return True
+    except Exception as error:
+        print(f"[mailer] ما انرسل التنبيه: {type(error).__name__}")
+        return False

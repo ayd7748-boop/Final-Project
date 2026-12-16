@@ -68,11 +68,15 @@
             <span class="meter" aria-hidden="true"><span style="--p: {{ s.percent }}%"></span></span>
 
             <details class="move">
-              <summary>{{ _('نقل لمجموعة أخرى') }}</summary>
-              <form class="move-form" method="post" action="{{ url_for('move_subject', subject_id=s.id) }}">
+              <summary>{{ _('تعديل') }}</summary>
+              <form class="move-form edit-subject-form" method="post" action="{{ url_for('edit_subject', subject_id=s.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <label class="visually-hidden" for="move-{{ s.id }}">{{ _('المجموعة الجديدة لـ {name}', name=s.name) }}</label>
+                <label for="name-{{ s.id }}">{{ _('الاسم') }}</label>
+                <input id="name-{{ s.id }}" name="name" type="text" maxlength="40" required value="{{ s.name }}">
+                <label for="move-{{ s.id }}">{{ _('المجموعة') }}</label>
                 <input id="move-{{ s.id }}" name="group" type="text" maxlength="40" list="group-options" value="{{ s.group }}">
+                <label for="color-{{ s.id }}">{{ _('اللون') }}</label>
+                <input id="color-{{ s.id }}" name="color" type="color" value="{{ s.color }}">
                 <button class="btn btn-ghost btn-sm" type="submit">{{ _('حفظ') }}</button>
               </form>
             </details>

@@ -37,12 +37,13 @@ from flask.sessions import SecureCookieSessionInterface
 import assistant as helper
 from i18n import LANGS, _, count_label, current_lang, day_label, month_name, pick_lang, time_label, weekday_name
 from passwords import check_password, hash_password
-from mailer import REASONS as MAIL_REASONS, mail_settings, send_contact_email
+from mailer import REASONS as MAIL_REASONS, mail_settings, send_alert_email, send_contact_email
 from storage import open_store
 
 # ---------- الإعدادات ----------
 RIYADH = timezone(timedelta(hours=3))
 PRIORITIES = ("high", "medium", "low")
+REPEATS = {"daily": 1, "weekly": 7}   # التكرار وكم يوم بين كل مرة
 DEFAULT_COLOR = "#3B5BDB"
 DEFAULT_GROUP = "عام"
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_؀-ۿ]{3,20}$")
@@ -50,6 +51,11 @@ COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
 FOCUS_MINUTES = (1, 180)          # أقل وأكثر مدة لجلسة تركيز واحدة
+SITE_URL = "https://studyflow.studyflow-team.workers.dev"   # الموقع الرسمي (Cloudflare)
+THEMES = ("light", "dark")
+REMIND_MINUTES = 15               # التنبيه قبل موعد المهمة بكم دقيقة
+MAX_ATTEMPTS = 5                  # عدد محاولات الدخول الغلط المسموحة...
+BLOCK_MINUTES = 10                # ...خلال هالمدة، وبعدها يتقفل الدخول نفس المدة
 SCHEDULE_HOURS = (6, 24)          # ساعات جدول الأسبوع: من 6 الصبح إلى 12 بالليل
 
 # وصف كل نوع حدث في السجل: (النص، نوع الأيقونة)
@@ -70,6 +76,12 @@ ACTIONS = {
     "contact": ("أرسل رسالة تواصل", "mail"),
     "focus": ("أنهى جلسة تركيز", "done"),
     "assistant_plan": ("طبّق خطة المساعد", "edit"),
+    "edit_task": ("عدّل مهمة", "edit"),
+    "edit_subject": ("عدّل تصنيفًا", "edit"),
+    "change_password": ("غيّر كلمة المرور", "user"),
+    "delete_account": ("حذف حسابه", "delete"),
+    "login_blocked": ("قفل الدخول بسبب محاولات كثيرة", "warn"),
+    "admin_blocked": ("قفل دخول المشرف بسبب محاولات كثيرة", "warn"),
 }
 
 # نفس الأحداث بصيغة المتكلم لصفحة "السجل" الخاصة بالمستخدم
@@ -79,6 +91,8 @@ MY_ACTIONS = {
     "move_subject": "نقلت تصنيف", "add_task": "أضفت مهمة", "complete_task": "أنجزت مهمة",
     "reopen_task": "أعدت فتح مهمة", "delete_task": "حذفت مهمة", "contact": "أرسلت رسالة",
     "focus": "أنهيت جلسة تركيز", "assistant_plan": "طبّقت خطة المساعد على جدولك",
+    "edit_task": "عدّلت مهمة", "edit_subject": "عدّلت تصنيف",
+    "change_password": "غيّرت كلمة المرور",
 }
 
 
@@ -143,6 +157,7 @@ JS_STRINGS = [
     "انتهت جلسة التركيز! خذ استراحة.", "انتهت الاستراحة. يلا نركز!", "تم حفظ الجلسة: {minutes} دقيقة",
     "ما قدرنا نحفظ الجلسة. تأكد من الإنترنت.", "دقيقة", "StudyFlow · تركيز",
     "المساعد يكتب…", "ما قدرت أرد الحين. حاول مرة ثانية.",
+    "⏰ «{title}» تبدأ الساعة {time} (بعد {min} دقيقة)",
 ]
 
 
@@ -150,8 +165,9 @@ JS_STRINGS = [
 def inject_language():
     """يرسل للقوالب لغة الصفحة واتجاهها والنصوص المترجمة لـ JavaScript. يرجع قاموسًا."""
     lang = current_lang()
+    theme = request.cookies.get("theme") if has_request_context() else None
     return {"lang": lang, "dir": LANGS[lang]["dir"], "other_lang": "en" if lang == "ar" else "ar",
-            "js_strings": {text: _(text) for text in JS_STRINGS}}
+            "js_strings": {text: _(text) for text in JS_STRINGS}, "theme": theme if theme in THEMES else ""}
 
 
 def clock_label(hhmm):
@@ -248,6 +264,37 @@ def clean_duration(value):
     if minutes <= 0:
         return 0
     return max(5, min(600, minutes))
+
+
+def clean_repeat(value):
+    """يرجع "daily" أو "weekly" إذا كان صحيحًا، وإلا نص فارغ (بدون تكرار)."""
+    return value if value in REPEATS else ""
+
+
+def next_due(due_date, repeat):
+    """تاريخ المرة الجاية لمهمة متكررة: «2026-12-15» + أسبوع = «2026-12-22». يرجع "" إذا ما فيه تكرار أو تاريخ."""
+    if repeat not in REPEATS or not clean_date(due_date):
+        return ""
+    return (date.fromisoformat(due_date) + timedelta(days=REPEATS[repeat])).isoformat()
+
+
+def task_fields(form, subject_names):
+    """يقرا حقول نموذج المهمة (إضافة أو تعديل) وينظفها.
+
+    يرجع (القاموس، None) إذا كل شي صحيح، أو (None، رسالة الخطأ) إذا العنوان فاضي أو التصنيف مو موجود.
+    """
+    title = " ".join(form.get("title", "").split())[:120]
+    subject = form.get("subject", "").strip()
+    if not title or subject not in subject_names:
+        return None, _("اكتب عنوان المهمة واختر التصنيف.")
+    due_date = clean_date(form.get("due_date"))
+    due_time = clean_time(form.get("due_time")) if due_date else ""
+    return {
+        "title": title, "subject": subject, "due_date": due_date, "due_time": due_time,
+        "duration": clean_duration(form.get("duration")) if due_time else 0,
+        "priority": clean_priority(form.get("priority")),
+        "repeat": clean_repeat(form.get("repeat")) if due_date else "",
+    }, None
 
 
 def clean_email(value):
@@ -375,7 +422,12 @@ app.jinja_env.globals["csrf_token"] = csrf_token
 
 @app.before_request
 def load_user_and_check_csrf():
-    """قبل كل طلب: يحدد اللغة، ويجيب المستخدم المسجّل، ويرفض أي نموذج بدون رمز CSRF صحيح (خطأ 400)."""
+    """قبل كل طلب: يحدد اللغة، ويجيب المستخدم المسجّل، ويرفض أي نموذج بدون رمز CSRF صحيح (خطأ 400).
+
+    وعلى Vercel يحوّل الزائر للموقع الرسمي على Cloudflare (موقع واحد وقاعدة بيانات وحدة).
+    """
+    if os.environ.get("VERCEL") and not os.environ.get("KEEP_VERCEL"):
+        return redirect(SITE_URL + request.full_path.rstrip("?"), code=301)
     g.lang = pick_lang(request.cookies.get("lang"), request.accept_languages)
     g.user = None
     user_id = session.get("user_id")
@@ -411,6 +463,65 @@ def log_event(action, detail="", user=None):
         "detail": detail[:200],
         "created_at": now_iso(),
     })
+
+
+# ---------- الحماية من تخمين كلمات المرور ----------
+def client_ip():
+    """عنوان جهاز الزائر (IP). Cloudflare و Vercel يحطونه في هيدر خاص."""
+    forwarded = request.headers.get("CF-Connecting-IP") or request.headers.get("X-Forwarded-For", "")
+    return (forwarded.split(",")[0].strip() or request.remote_addr or "unknown")[:64]
+
+
+def recent_attempts(key, now=None):
+    """عدد المحاولات الغلط للمفتاح key خلال آخر BLOCK_MINUTES دقيقة. ويمسح الأقدم منها."""
+    now = now or datetime.now(timezone.utc)
+    count = 0
+    for attempt in store().all("attempts", key=key):
+        moment = to_local(attempt["created_at"])
+        if moment and now - moment < timedelta(minutes=BLOCK_MINUTES):
+            count += 1
+        else:
+            store().delete("attempts", id=attempt["id"])      # قديمة: ما نحتاجها
+    return count
+
+
+def blocked(keys):
+    """هل أي مفتاح من keys وصل لحد المحاولات؟ (يعني الدخول مقفول الحين)."""
+    return any(recent_attempts(key) >= MAX_ATTEMPTS for key in keys)
+
+
+def record_failure(keys, kind, username):
+    """يسجّل محاولة غلط لكل مفتاح. أول ما يوصل مفتاح للحد بالضبط: يسجّل حدث ويرسل تنبيه للإيميل.
+
+    kind = "login" أو "admin". يرجع True إذا هالمحاولة هي اللي قفلت الدخول.
+    """
+    reached = False
+    for key in keys:
+        store().add("attempts", {"key": key, "created_at": now_iso()})
+        if recent_attempts(key) == MAX_ATTEMPTS:
+            reached = True
+    if reached:
+        action = "admin_blocked" if kind == "admin" else "login_blocked"
+        detail = f"{username[:20] or '—'} · {client_ip()}"
+        log_event(action, detail)
+        where = "لوحة المشرف" if kind == "admin" else "تسجيل الدخول"
+        send_alert_email(f"محاولات دخول كثيرة على {where}", [
+            f"فيه {MAX_ATTEMPTS} محاولات دخول غلط خلال {BLOCK_MINUTES} دقائق، فقفلنا الدخول {BLOCK_MINUTES} دقائق.",
+            "",
+            f"المكان: {where}",
+            f"اسم المستخدم المكتوب: {username[:40] or '—'}",
+            f"عنوان الجهاز (IP): {client_ip()}",
+            f"الوقت (UTC): {now_iso()}",
+            "",
+            "إذا ما كنت أنت، ما يحتاج تسوي شي: الحماية شغالة. وإذا تكررت كثير، غيّر كلمة المرور.",
+        ])
+    return reached
+
+
+def clear_failures(keys):
+    """يمسح المحاولات الغلط بعد دخول صحيح."""
+    for key in keys:
+        store().delete("attempts", key=key)
 
 
 def is_ajax():
@@ -486,10 +597,15 @@ def login():
         return redirect(url_for("dashboard"))
     username = ""
     if request.method == "POST":
-        username = request.form.get("username", "").strip()
+        username = request.form.get("username", "").strip()[:40]
         password = request.form.get("password", "")
+        keys = [f"ip:{client_ip()}", f"user:{username.lower()}"]
+        if blocked(keys):
+            flash(_("محاولات دخول غلط كثيرة. انتظر {n} دقائق وجرب مرة ثانية.", n=BLOCK_MINUTES), "error")
+            return render_template("auth.html", mode="login", username=username), 429
         user = next((u for u in store().all("users") if u["username"].lower() == username.lower()), None)
         if user and check_password(user["password_hash"], password):
+            clear_failures(keys)
             was_admin = session.get("admin_ok")
             session.clear()  # جلسة جديدة بعد الدخول (حماية من سرقة الجلسة)
             if was_admin:
@@ -500,6 +616,9 @@ def login():
             return redirect(safe_next(request.args.get("next")))
         if user:
             log_event("login_failed", user=user)
+        if record_failure(keys, "login", username):
+            flash(_("محاولات دخول غلط كثيرة. انتظر {n} دقائق وجرب مرة ثانية.", n=BLOCK_MINUTES), "error")
+            return render_template("auth.html", mode="login", username=username), 429
         flash(_("اسم المستخدم أو كلمة المرور غير صحيحة."), "error")
     return render_template("auth.html", mode="login", username=username)
 
@@ -515,6 +634,112 @@ def logout():
 
 
 # ---------- الصفحات الرئيسية ----------
+@app.route("/account", methods=["GET", "POST"])
+@login_required
+def account():
+    """صفحة الحساب: معلوماتك، وتغيير كلمة المرور، وحذف الحساب."""
+    if request.method == "POST" and request.form.get("action") == "password":
+        current = request.form.get("current", "")
+        new = request.form.get("password", "")
+        error = None
+        if not check_password(g.user["password_hash"], current):
+            error = _("كلمة المرور الحالية غير صحيحة.")
+        else:
+            error = validate_password(new, request.form.get("confirm", ""))
+            if not error and new == current:
+                error = _("كلمة المرور الجديدة نفس القديمة.")
+        if error:
+            flash(error, "error")
+            return render_template("account.html", **account_stats()), 400
+        store().update("users", g.user["id"], password_hash=hash_password(new))
+        log_event("change_password")
+        flash(_("تم تغيير كلمة المرور."), "success")
+        return redirect(url_for("account"))
+    return render_template("account.html", **account_stats())
+
+
+def account_stats():
+    """أرقام صفحة الحساب: تاريخ الإنشاء وعدد التصنيفات والمهام وجلسات التركيز."""
+    created = to_local(g.user["created_at"])
+    return {"created": f"{created.day} {month_name(created.month)} {created.year}" if created else "",
+            "counts": {"subjects": len(store().all("subjects", user_id=g.user["id"])),
+                       "tasks": len(store().all("tasks", user_id=g.user["id"])),
+                       "focus": len(store().all("focus", user_id=g.user["id"]))}}
+
+
+def delete_user_data(user_id):
+    """يحذف كل بيانات المستخدم: تصنيفاته ومهامه وجلسات تركيزه وسجله ورسائله، ثم الحساب نفسه."""
+    for table in ("subjects", "tasks", "focus", "logs", "messages"):
+        store().delete(table, user_id=user_id)
+    store().delete("users", id=user_id)
+
+
+@app.post("/account/delete")
+@login_required
+def delete_account():
+    """يحذف الحساب نهائيًا بعد تأكيد كلمة المرور وكتابة كلمة «حذف»."""
+    if not check_password(g.user["password_hash"], request.form.get("password", "")):
+        flash(_("كلمة المرور غير صحيحة، ما انحذف الحساب."), "error")
+        return redirect(url_for("account"))
+    if request.form.get("confirm", "").strip().lower() not in ("حذف", "delete"):
+        flash(_("اكتب «حذف» للتأكيد."), "error")
+        return redirect(url_for("account"))
+    username = g.user["username"]
+    delete_user_data(g.user["id"])
+    log_event("delete_account", username, user={"id": 0, "username": ""})   # بدون ربط بالحساب المحذوف
+    session.clear()
+    flash(_("انحذف حسابك وكل بياناته. نتمنى نشوفك مرة ثانية!"), "success")
+    return redirect(url_for("dashboard"))
+
+
+@app.get("/theme/<mode>")
+def set_theme(mode):
+    """يغيّر شكل الموقع: فاتح أو داكن (أو auto = حسب الجهاز). يتحفظ في كوكي سنة."""
+    if mode not in THEMES + ("auto",):
+        abort(404)
+    response = redirect(safe_next(request.args.get("next")))
+    if mode == "auto":
+        response.delete_cookie("theme")
+    else:
+        response.set_cookie("theme", mode, max_age=365 * 24 * 3600, samesite="Lax")
+    return response
+
+
+@app.get("/tasks/export.csv")
+@login_required
+def export_tasks():
+    """ينزّل كل مهام المستخدم كملف CSV (يفتح في Excel بالعربي صح)."""
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow([_("عنوان المهمة"), _("التصنيف"), _("تاريخ التسليم"), _("الوقت"), _("المدة"),
+                     _("الأولوية"), _("التكرار"), _("الحالة"), _("تاريخ الإضافة")])
+    for t in sorted(store().all("tasks", user_id=g.user["id"]), key=task_sort_key):
+        writer.writerow([t["title"], t["subject"], t["due_date"], t["due_time"], t["duration"] or "",
+                         t["priority"], t["repeat"], _("مكتملة") if t["done"] else _("غير مكتملة"), t["created_at"][:10]])
+    return Response("\ufeff" + out.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=studyflow-tasks.csv"})
+
+
+def due_soon(tasks, now, minutes=REMIND_MINUTES):
+    """المهام غير المنجزة اللي تبدأ اليوم خلال minutes دقيقة من الحين (للتنبيهات)."""
+    today, now_min = now.date().isoformat(), now.hour * 60 + now.minute
+    soon = []
+    for t in tasks:
+        if t["done"] or t["due_date"] != today or not t["due_time"]:
+            continue
+        left = minutes_of(t["due_time"]) - now_min
+        if 0 <= left <= minutes:
+            soon.append({"id": t["id"], "title": t["title"], "time": clock_label(t["due_time"]), "in": left})
+    return sorted(soon, key=lambda s: s["in"])
+
+
+@app.get("/reminders")
+@login_required
+def reminders():
+    """قائمة المهام اللي موعدها قرب (JSON). main.js يسأل عنها كل دقيقة ويطلع تنبيه."""
+    return jsonify(ok=True, tasks=due_soon(store().all("tasks", user_id=g.user["id"]), datetime.now(RIYADH)))
+
+
 @app.get("/lang/<code>")
 def set_language(code):
     """يغيّر لغة الموقع ويرجع لنفس الصفحة. اللغة تُحفظ في كوكي لمدة سنة."""
@@ -846,6 +1071,30 @@ def move_subject(subject_id):
     return redirect(request.referrer or url_for("subjects"))
 
 
+@app.post("/subjects/<int:subject_id>/edit")
+@login_required
+def edit_subject(subject_id):
+    """يعدّل اسم التصنيف ولونه ومجموعته. إذا تغيّر الاسم، تنتقل مهامه للاسم الجديد."""
+    subject = store().get("subjects", subject_id)
+    if subject is None or subject["user_id"] != g.user["id"]:
+        abort(404)
+    name = " ".join(request.form.get("name", "").split())[:40]
+    others = [s for s in store().all("subjects", user_id=g.user["id"]) if s["id"] != subject_id]
+    if not name:
+        flash(_("اكتب اسم التصنيف."), "error")
+    elif any(s["name"] == name for s in others):
+        flash(_("هذا التصنيف موجود بالفعل."), "error")
+    else:
+        group = clean_group(request.form.get("group"))
+        store().update("subjects", subject_id, name=name, group=group, color=clean_color(request.form.get("color")))
+        if name != subject["name"]:
+            for t in store().all("tasks", user_id=g.user["id"], subject=subject["name"]):
+                store().update("tasks", t["id"], subject=name)
+        log_event("edit_subject", name if name == subject["name"] else f"{subject['name']} ← {name}")
+        flash(_("تم حفظ التعديل."), "success")
+    return redirect(request.referrer or url_for("subjects"))
+
+
 @app.post("/subjects/<int:subject_id>/delete")
 @login_required
 def delete_subject(subject_id):
@@ -864,23 +1113,14 @@ def delete_subject(subject_id):
 @app.post("/tasks/add")
 @login_required
 def add_task():
-    """يضيف مهمة بعد التحقق من العنوان والتصنيف والتاريخ والوقت والمدة."""
-    title = " ".join(request.form.get("title", "").split())[:120]
-    subject = request.form.get("subject", "").strip()
+    """يضيف مهمة بعد التحقق من العنوان والتصنيف والتاريخ والوقت والمدة والتكرار."""
     names = {s["name"] for s in store().all("subjects", user_id=g.user["id"])}
-    if not title or subject not in names:
-        flash(_("اكتب عنوان المهمة واختر التصنيف."), "error")
+    fields, error = task_fields(request.form, names)
+    if error:
+        flash(error, "error")
         return redirect(safe_next(request.form.get("next") or url_for("tasks")))
-    due_date = clean_date(request.form.get("due_date"))
-    due_time = clean_time(request.form.get("due_time")) if due_date else ""
-    store().add("tasks", {
-        "user_id": g.user["id"], "title": title, "subject": subject,
-        "due_date": due_date, "due_time": due_time,
-        "duration": clean_duration(request.form.get("duration")) if due_time else 0,
-        "priority": clean_priority(request.form.get("priority")),
-        "done": False, "created_at": now_iso(), "done_at": "",
-    })
-    log_event("add_task", title)
+    store().add("tasks", {**fields, "user_id": g.user["id"], "done": False, "created_at": now_iso(), "done_at": ""})
+    log_event("add_task", fields["title"])
     flash(_("تمت إضافة المهمة."), "success")
     return redirect(safe_next(request.form.get("next") or url_for("tasks")))
 
@@ -893,9 +1133,37 @@ def toggle_task(task_id):
     done = not task["done"]
     store().update("tasks", task_id, done=done, done_at=now_iso() if done else "")
     log_event("complete_task" if done else "reopen_task", task["title"])
+    repeated = None
+    if done and task["repeat"] and task["due_date"]:
+        # مهمة متكررة: ننشئ المرة الجاية تلقائيًا، ونشيل التكرار من القديمة عشان ما تتكرر مرتين لو انفتحت
+        store().update("tasks", task_id, repeat="")
+        repeated = store().add("tasks", {**{k: task[k] for k in ("title", "subject", "due_time", "duration",
+                                                                   "priority", "repeat")},
+                                         "user_id": g.user["id"], "due_date": next_due(task["due_date"], task["repeat"]),
+                                         "done": False, "created_at": now_iso(), "done_at": ""})
     if is_ajax():
-        return jsonify(ok=True, done=done)
+        return jsonify(ok=True, done=done, repeated=bool(repeated))
+    if repeated:
+        flash(_("أضفت المرة الجاية من «{title}» بتاريخ {date}.", title=task["title"], date=repeated["due_date"]), "success")
     return redirect(request.referrer or url_for("tasks"))
+
+
+@app.route("/tasks/<int:task_id>/edit", methods=["GET", "POST"])
+@login_required
+def edit_task(task_id):
+    """صفحة تعديل مهمة: نفس حقول الإضافة. خطأ: ترجع الصفحة برسالة والقيم اللي كتبها."""
+    task = my_task(task_id)
+    subjects = my_subjects()
+    if request.method == "POST":
+        fields, error = task_fields(request.form, {s["name"] for s in subjects})
+        if error:
+            flash(error, "error")
+            return render_template("task_edit.html", task={**task, **request.form.to_dict()}, subjects=subjects), 400
+        store().update("tasks", task_id, **fields)
+        log_event("edit_task", fields["title"])
+        flash(_("تم حفظ التعديل."), "success")
+        return redirect(safe_next(request.form.get("next") or url_for("tasks")))
+    return render_template("task_edit.html", task=task, subjects=subjects)
 
 
 @app.post("/tasks/<int:task_id>/delete")
@@ -1034,13 +1302,19 @@ def admin_login(token):
     """يتحقق من اسم المشرف وكلمة مروره بعد الرابط السري. خطأ: يرجع النموذج برسالة (401)."""
     if not admin_token_ok(token):
         abort(404)
-    username = request.form.get("username", "")
+    username = request.form.get("username", "")[:40]
+    keys = [f"admin:{client_ip()}"]
+    if blocked(keys):
+        flash(_("محاولات دخول غلط كثيرة. انتظر {n} دقائق وجرب مرة ثانية.", n=BLOCK_MINUTES), "error")
+        return render_template("admin_login.html", token=token, username=username.strip()[:20]), 429
     if admin_login_ok(username, request.form.get("password", "")):
+        clear_failures(keys)
         session["admin_ok"] = True
         session.permanent = True
         log_event("admin_login", username.strip()[:20])
         return redirect(url_for("admin"))
     log_event("admin_login_failed", username.strip()[:20])
+    record_failure(keys, "admin", username.strip())
     flash(_("اسم المشرف أو كلمة المرور غير صحيحة."), "error")
     return render_template("admin_login.html", token=token, username=username.strip()[:20]), 401
 

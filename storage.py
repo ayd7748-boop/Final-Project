@@ -21,6 +21,7 @@ TABLES = {
     "tasks": {
         "id": int, "user_id": int, "title": str, "subject": str, "due_date": str,
         "due_time": str, "duration": int,  # وقت المهمة (HH:MM) ومدتها بالدقائق، للجدول
+        "repeat": str,                     # التكرار: "" أو "daily" أو "weekly"
         "priority": str, "done": bool, "created_at": str, "done_at": str,
     },
     "logs": {"id": int, "user_id": int, "username": str, "action": str, "detail": str, "created_at": str},
@@ -29,6 +30,8 @@ TABLES = {
         "created_at": str, "emailed": bool, "email_error": str,
     },
     "focus": {"id": int, "user_id": int, "task_id": int, "task_title": str, "minutes": int, "created_at": str},
+    # محاولات الدخول الغلط (للحماية من تخمين كلمات المرور). key مثل "user:sara" أو "ip:1.2.3.4"
+    "attempts": {"id": int, "key": str, "created_at": str},
     "settings": {"id": int, "key": str, "value": str},
 }
 

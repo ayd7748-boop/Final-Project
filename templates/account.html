@@ -1,0 +1,63 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ _('حسابي') }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>{{ _('حسابي') }}</h1>
+    <p class="muted">{{ _('أهلًا {name}! من هنا تغيّر كلمة المرور أو تحذف حسابك.', name=g.user.username) }}</p>
+  </div>
+</header>
+
+<dl class="stats stats-4">
+  <div><dt>{{ _('عضو من') }}</dt><dd class="small-dd">{{ created }}</dd></div>
+  <div><dt>{{ _('التصنيفات') }}</dt><dd>{{ counts.subjects }}</dd></div>
+  <div><dt>{{ _('المهام') }}</dt><dd>{{ counts.tasks }}</dd></div>
+  <div><dt>{{ _('جلسات التركيز') }}</dt><dd>{{ counts.focus }}</dd></div>
+</dl>
+
+<div class="split split-even">
+  <form class="panel account-form js-validate-form" method="post" aria-labelledby="pw-h">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="password">
+    <h2 id="pw-h" class="panel-title">🔑 {{ _('تغيير كلمة المرور') }}</h2>
+    <div class="field">
+      <label for="current">{{ _('كلمة المرور الحالية') }}</label>
+      <input id="current" name="current" type="password" required autocomplete="current-password">
+    </div>
+    <div class="field">
+      <label for="password">{{ _('كلمة المرور الجديدة') }}</label>
+      <input id="password" name="password" type="password" required minlength="6" maxlength="128" autocomplete="new-password">
+    </div>
+    <div class="field">
+      <label for="confirm">{{ _('تأكيد كلمة المرور') }}</label>
+      <input id="confirm" name="confirm" type="password" required minlength="6" maxlength="128" autocomplete="new-password">
+    </div>
+    <button class="btn btn-primary" type="submit">{{ _('حفظ كلمة المرور') }}</button>
+  </form>
+
+  <section class="panel account-danger" aria-labelledby="del-h">
+    <h2 id="del-h" class="panel-title">🗑️ {{ _('حذف الحساب') }}</h2>
+    <p class="muted">{{ _('ينحذف حسابك وكل تصنيفاتك ومهامك وجلسات تركيزك وسجلك نهائيًا، وما نقدر نرجعها.') }}</p>
+    <form class="account-form" method="post" action="{{ url_for('delete_account') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field">
+        <label for="del-password">{{ _('كلمة المرور') }}</label>
+        <input id="del-password" name="password" type="password" required autocomplete="current-password">
+      </div>
+      <div class="field">
+        <label for="del-confirm">{{ _('اكتب «حذف» للتأكيد') }}</label>
+        <input id="del-confirm" name="confirm" type="text" required autocomplete="off">
+      </div>
+      <button class="btn btn-danger" type="submit">{{ _('احذف حسابي نهائيًا') }}</button>
+    </form>
+  </section>
+</div>
+
+<section class="panel" aria-labelledby="data-h">
+  <h2 id="data-h" class="panel-title">📦 {{ _('بياناتك') }}</h2>
+  <p class="muted">{{ _('تقدر تنزّل كل مهامك كملف CSV وتفتحه في Excel.') }}</p>
+  <a class="btn btn-ghost" href="{{ url_for('export_tasks') }}">{{ _('تنزيل مهامي (CSV)') }}</a>
+</section>
+{% endblock %}
