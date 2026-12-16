@@ -61,3 +61,9 @@ python mock_app.py
 | `templates/landing.html` و`static/js/landing.js` | صفحة التعريف ثلاثية الأبعاد (Three.js) |
 | `mailer.py` | إرسال رسائل «تواصل معنا» للإيميل |
 | `test_app.py` | اختبارات لكل الإضافات أعلاه، وdocstring لكل دالة |
+| `app.py` و`templates/task_edit.html` و`account.html` | تعديل المهام والتصنيفات، صفحة «حسابي»، المهام المتكررة، الوضع الداكن، تنزيل CSV، الحماية من تخمين كلمات المرور |
+| `app.py` و`templates/verify.html` و`forgot.html` و`reset.html` و`mailer.py` | التسجيل بالإيميل ورمز التحقق، استرجاع كلمة المرور، تنبيهات الحماية للمستخدم |
+| `app.py` و`cloudflare/worker.py` و`wrangler.jsonc` | مهام مجدولة كل 5 دقائق: تذكير قبل المهمة، ملخص الصبح، تقرير أسبوعي |
+| `app.py` و`templates/groups.html` و`group.html` | مجموعات الدراسة: رمز دعوة، مهام مشتركة، ترتيب أسبوعي |
+| `static/js/sw.js` و`templates/offline.html` و`static/img/icon-*.png` | تثبيت الموقع كتطبيق على الجوال (PWA) وصفحة «بدون إنترنت» |
+| `templates/admin.html` | المشرف يوقف أو يرجّع أو يحذف حسابات المستخدمين |
