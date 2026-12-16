@@ -24,6 +24,7 @@ import app as studyflow  # noqa: E402
 import assistant  # noqa: E402
 import i18n  # noqa: E402
 import mailer  # noqa: E402
+import passwords  # noqa: E402
 from storage import CSVStore, to_type  # noqa: E402
 from translations_en import EN  # noqa: E402
 
@@ -334,6 +335,37 @@ def test_assistant():
     assert assistant.reply("x") == {"text": "x", "tasks": [], "links": [], "notes": [], "plan": None}
 
 
+def test_passwords():
+    # المعادلة نفسها: مثال رسمي من RFC 7914 (PBKDF2-HMAC-SHA256, P="passwd", S="salt", c=1)
+    official = "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc"
+    assert passwords.pbkdf2_sha256(b"passwd", b"salt", 1).hex() == official
+    # نسخة Python العادية (مثل Cloudflare) تعطي نفس نتيجة الدالة الجاهزة
+    native = passwords.pbkdf2_sha256(b"secret123", b"salt", 1000)
+    saved = passwords.hashlib.pbkdf2_hmac
+    try:
+        del passwords.hashlib.pbkdf2_hmac
+        assert not hasattr(passwords.hashlib, "pbkdf2_hmac")
+        assert passwords.pbkdf2_sha256(b"secret123", b"salt", 1000) == native
+        assert passwords.pbkdf2_sha256(b"x" * 100, b"salt", 2) == saved("sha256", b"x" * 100, b"salt", 2)  # حدّي: مفتاح أطول من 64
+    finally:
+        passwords.hashlib.pbkdf2_hmac = saved
+    assert raises(passwords.pbkdf2_sha256, b"a", b"b", 0)            # خاطئ: صفر تكرار
+
+    stored = passwords.hash_password("secret1", iterations=1000)
+    assert stored.startswith("pbkdf2:sha256:1000$") and stored.count("$") == 2
+    assert passwords.check_password(stored, "secret1")
+    assert not passwords.check_password(stored, "secret2") and not passwords.check_password(stored, "")
+    assert passwords.hash_password("secret1", 1000) != stored         # ملح مختلف كل مرة
+    assert passwords.check_password(passwords.hash_password("123456", 1), "123456")   # حدّي: تكرار واحد
+    # بصمات werkzeug القديمة (scrypt و pbkdf2) تنقبل بعد
+    from werkzeug.security import generate_password_hash
+    assert passwords.check_password(generate_password_hash("secret1"), "secret1")
+    assert passwords.check_password(generate_password_hash("secret1", "pbkdf2:sha256:2000"), "secret1")
+    # بصمة غلط أو ناقصة: False بدون خطأ
+    for bad in ("", "abc", None, "md5$x$y", "pbkdf2:sha256:zz$salt$00", "pbkdf2:sha256:0$salt$00"):
+        assert passwords.check_password(bad, "secret1") is False
+
+
 def test_mailer():
     message = {"name": "سارة", "username": "sara", "email": "sara@mail.com", "body": "اقتراح", "created_at": "x"}
     saved = {k: os.environ.pop(k, None) for k in ("MAIL_USERNAME", "MAIL_PASSWORD", "MAIL_TO")}
@@ -598,7 +630,8 @@ def test_full_flow():
 
 
 if __name__ == "__main__":
-    tests = [test_validators, test_cleaners, test_percent_and_sorting, test_days, test_helpers, test_assistant, test_i18n, test_mailer,
+    tests = [test_validators, test_cleaners, test_percent_and_sorting, test_days, test_helpers, test_assistant, test_passwords,
+             test_i18n, test_mailer,
              test_admin_token, test_admin_login, test_csv_store, test_full_flow]
     for test in tests:
         test()

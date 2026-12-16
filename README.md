@@ -29,6 +29,8 @@ python storage.py
 | `i18n.py` | اللغات: الدالة `_()` وأسماء الأيام والشهور والأوقات بالعربي والإنجليزي |
 | `translations_en.py` | الترجمة الإنجليزية لكل نصوص الموقع |
 | `mailer.py` | إرسال رسائل «تواصل معنا» لإيميل الموقع عن طريق Gmail |
+| `passwords.py` | تشفير كلمات المرور (PBKDF2) بطريقة تشتغل على الجهاز و Vercel و Cloudflare |
+| `cloudflare/` | تجهيز ونشر الموقع على Cloudflare Workers |
 | `assistant.py` | المساعد الذكي: يقترح أهم مهمة، يرتب اليوم، يحلل الإنجاز، ويفهم الأسئلة (Python فقط، بدون أي خدمة خارجية) |
 | `static/js/landing.js` | المشهد ثلاثي الأبعاد في صفحة التعريف (Three.js) |
 | `static/vendor/` | مكتبة Three.js (رخصة MIT) محفوظة داخل الموقع |
@@ -60,6 +62,22 @@ python storage.py
 صفحة المشرف (السجلات والإحصائيات): `https://<الموقع>/admin/<ADMIN_TOKEN>`، وتطلب بعدها اسم المشرف وكلمة مروره (يمكن تغييرهما بـ `ADMIN_USERNAME` و `ADMIN_PASSWORD` في إعدادات Vercel). لا تنشروا هذا الرابط ولا كلمة المرور.
 
 بدون Neon يشتغل الموقع، لكن البيانات تنحفظ مؤقتًا وتنمسح كل شوي.
+
+## النشر على Cloudflare
+
+الموقع منشور على **https://studyflow.studyflow-team.workers.dev** (Cloudflare Workers + قاعدة D1).
+
+```bash
+cd cloudflare
+python build.py            # ينسخ الكود ويحوّل templates و static لملفات Python
+uv run pywrangler deploy   # ينشر (يحتاج CLOUDFLARE_API_TOKEN)
+```
+
+الفرق عن Vercel: Cloudflare يشغّل Python داخل WebAssembly (Pyodide)، فما فيه ملفات دائمة ولا `scrypt`:
+- الحفظ في **D1** (كلاس `D1Store` في `storage.py`)، ويختاره `open_store` تلقائيًا.
+- القوالب والملفات الثابتة تنحفظ داخل الكود وقت البناء (`cf_templates.py` و `cf_static.py`).
+- كلمات المرور بـ **PBKDF2** (`passwords.py`) بدل scrypt.
+- إرسال الإيميل (SMTP) ما يشتغل هناك، فالرسائل تنحفظ في لوحة المشرف بس.
 
 ## المساعد الذكي
 

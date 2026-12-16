@@ -29,12 +29,14 @@ from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 
 from flask import (
-    Flask, Response, abort, flash, g, jsonify, redirect, render_template, request, session, url_for,
+    Flask, Response, abort, flash, g, has_request_context, jsonify, redirect, render_template, request, session,
+    url_for,
 )
-from werkzeug.security import check_password_hash, generate_password_hash
+from flask.sessions import SecureCookieSessionInterface
 
 import assistant as helper
 from i18n import LANGS, _, count_label, current_lang, day_label, month_name, pick_lang, time_label, weekday_name
+from passwords import check_password, hash_password
 from mailer import REASONS as MAIL_REASONS, mail_settings, send_contact_email
 from storage import open_store
 
@@ -84,10 +86,15 @@ _store = None
 
 
 def store():
-    """قاعدة البيانات تُفتح مرة واحدة عند أول استخدام."""
+    """قاعدة البيانات تُفتح مرة واحدة عند أول استخدام.
+
+    على Cloudflare، ربط القاعدة (D1) يوصل مع الطلب نفسه في request.environ["workers.env"]،
+    فلازم ننتظر أول طلب قبل ما نفتحها (ما نفتحها وقت تحميل الملف).
+    """
     global _store
     if _store is None:
-        _store = open_store()
+        cloudflare_env = request.environ.get("workers.env") if has_request_context() else None
+        _store = open_store(cloudflare_env)
     return _store
 
 
@@ -107,9 +114,20 @@ def secret_key():
     return value
 
 
+class LazyKeySessions(SecureCookieSessionInterface):
+    """مفتاح الجلسات يتجهز مع أول طلب (مو وقت تحميل الملف)، لأن القاعدة على Cloudflare
+    ما تكون جاهزة إلا داخل الطلب. على الجهاز و Vercel ما يتغير شي."""
+
+    def open_session(self, app, request):
+        """يجهز المفتاح إذا ما كان موجود، ثم يفتح الجلسة بالطريقة العادية."""
+        if not app.secret_key:
+            app.secret_key = secret_key()
+        return super().open_session(app, request)
+
+
 app = Flask(__name__)
+app.session_interface = LazyKeySessions()
 app.config.update(
-    SECRET_KEY=secret_key(),
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=bool(os.environ.get("VERCEL")),
     PERMANENT_SESSION_LIFETIME=timedelta(days=30),
@@ -446,7 +464,7 @@ def register():
         else:
             user = store().add("users", {
                 "username": username,
-                "password_hash": generate_password_hash(password),
+                "password_hash": hash_password(password),
                 "created_at": now_iso(),
             })
             was_admin = session.get("admin_ok")
@@ -471,7 +489,7 @@ def login():
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
         user = next((u for u in store().all("users") if u["username"].lower() == username.lower()), None)
-        if user and check_password_hash(user["password_hash"], password):
+        if user and check_password(user["password_hash"], password):
             was_admin = session.get("admin_ok")
             session.clear()  # جلسة جديدة بعد الدخول (حماية من سرقة الجلسة)
             if was_admin:
@@ -973,12 +991,12 @@ def admin_token_ok(token):
 
 
 # حساب المشرف: اسم وكلمة مرور خاصة، مطلوبة مع الرابط السري.
-# نحفظ بصمة كلمة المرور فقط (scrypt)، فوجودها في الكود ما يكشف كلمة المرور.
+# نحفظ بصمة كلمة المرور فقط (PBKDF2، انظر passwords.py)، فوجودها في الكود ما يكشف كلمة المرور.
 # يمكن تغييرهما بوضع ADMIN_USERNAME و ADMIN_PASSWORD في إعدادات Vercel.
 ADMIN_USERNAME = "admin"
 ADMIN_PASSWORD_HASH = (
-    "scrypt:32768:8:1$itEizK2h0vNBAAPY$1eaac83c8c66d3990fd10522ecfa00e8720545f6f5d4bba98075a116"
-    "ce94b656dd4eec67d4157f16b39bc348544f1afe2674eb09cb223f548c77da1c92b167c1"
+    "pbkdf2:sha256:30000$2a55f14871aa43b5167333607a561e6b$0e42d"
+    "e5a883412bf1524d3ef7b0cbbcbc3d56e62eb69323317c1c544ad92f3a6"
 )
 
 
@@ -992,7 +1010,7 @@ def admin_login_ok(username, password):
     env_password = os.environ.get("ADMIN_PASSWORD", "")
     if env_password:
         return len(env_password) >= 8 and secrets.compare_digest(password, env_password)
-    return check_password_hash(ADMIN_PASSWORD_HASH, password)
+    return check_password(ADMIN_PASSWORD_HASH, password)
 
 
 def admin_gate(token=None):

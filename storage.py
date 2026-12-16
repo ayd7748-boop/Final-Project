@@ -5,8 +5,9 @@ storage.py — حفظ واسترجاع بيانات StudyFlow.
 
 1) CSVStore      : ملفات CSV داخل مجلد data/ (التشغيل على الجهاز، وهو المطلوب في المنهج).
 2) PostgresStore : قاعدة بيانات PostgreSQL مثل Neon (على Vercel، لأن Vercel لا يحفظ الملفات).
+3) D1Store       : قاعدة D1 من Cloudflare (لما الموقع يشتغل على Cloudflare Workers).
 
-الاختيار تلقائي في open_store(): إذا وُجد المتغير DATABASE_URL نستخدم القاعدة، وإلا CSV.
+الاختيار تلقائي في open_store(): على Cloudflare نستخدم D1، وإذا وُجد DATABASE_URL نستخدم Postgres، وإلا CSV.
 """
 import csv
 import json
@@ -232,12 +233,101 @@ class PostgresStore:
         return self._run(f"DELETE FROM sf_records WHERE {sql}", params)
 
 
-def open_store():
+class D1Store:
+    """نفس دوال CSVStore لكن في قاعدة D1 من Cloudflare (SQLite على الإنترنت).
+
+    مثل PostgresStore: كل الجداول في جدول واحد sf_records (اسم الجدول + رقم + البيانات JSON).
+    D1 يشتغل بطريقة async في JavaScript، و run_sync تخلي كود Flask العادي يستناه.
+    """
+
+    def __init__(self, db):
+        """db = ربط قاعدة D1 من Cloudflare (env.DB). ينشئ الجدول إذا ما كان موجود."""
+        from pyodide.ffi import run_sync  # موجود بس داخل Cloudflare Workers
+        self.db = db
+        self.run_sync = run_sync
+        self._query("CREATE TABLE IF NOT EXISTS sf_records ("
+                    " id INTEGER PRIMARY KEY AUTOINCREMENT, tbl TEXT NOT NULL, data TEXT NOT NULL)")
+        self._query("CREATE INDEX IF NOT EXISTS sf_records_tbl ON sf_records (tbl)")
+
+    def _query(self, sql, params=()):
+        """ينفّذ أمر SQL على D1 ويرجع الصفوف كقائمة قواميس Python."""
+        statement = self.db.prepare(sql)
+        if params:
+            statement = statement.bind(*params)
+        result = self.run_sync(statement.all())
+        rows = result.results
+        return rows.to_py() if hasattr(rows, "to_py") else list(rows or [])
+
+    @staticmethod
+    def _value(value):
+        """قيمة الشرط بالشكل اللي يرجعه json_extract في SQLite (True -> 1)."""
+        return int(value) if isinstance(value, bool) else value
+
+    def _where(self, table, where):
+        """يحوّل الشروط (مثل user_id=1) إلى جزء WHERE مع قيمه."""
+        sql, params = "tbl = ?", [table]
+        for key, value in where.items():
+            if key == "id":
+                sql += " AND id = ?"
+            else:
+                sql += f" AND json_extract(data, '$.{key}') = ?"
+            params.append(self._value(value))
+        return sql, params
+
+    def _row(self, table, row_id, data):
+        """يبني صفًا كاملًا بأنواعه الصحيحة من نص JSON ورقمه."""
+        row = normalize(table, json.loads(data) if isinstance(data, str) else data)
+        row["id"] = int(row_id)
+        return row
+
+    def all(self, table, **where):
+        """كل صفوف الجدول المطابقة للشروط، مرتبة من الأقدم للأحدث."""
+        sql, params = self._where(table, where)
+        rows = self._query(f"SELECT id, data FROM sf_records WHERE {sql} ORDER BY id", params)
+        return [self._row(table, r["id"], r["data"]) for r in rows]
+
+    def get(self, table, row_id):
+        """صف واحد برقمه، أو None."""
+        found = self.all(table, id=row_id)
+        return found[0] if found else None
+
+    def add(self, table, row):
+        """يضيف صفًا جديدًا ويرجعه مع رقمه."""
+        data = normalize(table, row)
+        data.pop("id")
+        rows = self._query("INSERT INTO sf_records (tbl, data) VALUES (?, ?) RETURNING id",
+                           [table, json.dumps(data, ensure_ascii=False)])
+        return self._row(table, rows[0]["id"], data)
+
+    def update(self, table, row_id, **changes):
+        """يعدّل أعمدة صف موجود. يرجع الصف بعد التعديل، أو None إذا لم يوجد."""
+        current = self.get(table, row_id)
+        if current is None:
+            return None
+        data = normalize(table, {**current, **changes})
+        data.pop("id")
+        self._query("UPDATE sf_records SET data = ? WHERE tbl = ? AND id = ?",
+                    [json.dumps(data, ensure_ascii=False), table, int(row_id)])
+        return self._row(table, row_id, data)
+
+    def delete(self, table, **where):
+        """يحذف كل الصفوف المطابقة، ويرجع عدد المحذوف."""
+        if not where:
+            raise ValueError("delete يحتاج شرطًا واحدًا على الأقل")
+        sql, params = self._where(table, where)
+        rows = self._query(f"DELETE FROM sf_records WHERE {sql} RETURNING id", params)
+        return len(rows)
+
+
+def open_store(cloudflare_env=None):
     """يختار طريقة الحفظ حسب البيئة.
 
+    - على Cloudflare (cloudflare_env فيه قاعدة DB) -> D1Store
     - DATABASE_URL موجود (مثل Neon على Vercel) -> PostgresStore
     - غير موجود -> CSVStore في مجلد data/ بجانب هذا الملف (أو DATA_DIR إن حُدد)
     """
+    if cloudflare_env is not None and getattr(cloudflare_env, "DB", None) is not None:
+        return D1Store(cloudflare_env.DB)
     url = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
     if url:
         return PostgresStore(url)

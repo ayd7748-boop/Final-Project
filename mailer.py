@@ -82,4 +82,7 @@ def send_contact_email(message):
     except (smtplib.SMTPException, OSError) as error:
         message["email_error"] = "network" if isinstance(error, OSError) else "other"
         print(f"[mailer] ما انرسل الإيميل: {type(error).__name__}")
+    except Exception as error:  # مثل Cloudflare Workers: ما يسمح باتصال SMTP مباشر
+        message["email_error"] = "other"
+        print(f"[mailer] ما انرسل الإيميل: {type(error).__name__}")
     return False

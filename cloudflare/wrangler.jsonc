@@ -1,0 +1,21 @@
+// إعدادات Cloudflare Workers لموقع StudyFlow
+// التشغيل: python build.py   ثم   uv run pywrangler deploy
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "studyflow",
+  "main": "src/worker.py",
+  "compatibility_date": "2026-12-16",
+  "compatibility_flags": ["python_workers"],
+  // ملفات static/ يخدمها worker.py من داخل الكود (cf_static.py)
+  // قاعدة البيانات D1
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "studyflow-db",
+      "database_id": "3c10cdd0-b5ad-461d-8a28-920d35dbbc7c"
+    }
+  ],
+  "workers_dev": true,          // الرابط: https://studyflow.studyflow-team.workers.dev
+  "preview_urls": false,
+  "observability": { "enabled": true }
+}

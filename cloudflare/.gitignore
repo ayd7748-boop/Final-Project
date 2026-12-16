@@ -1,0 +1,9 @@
+src/
+public/
+.venv/
+node_modules/
+.wrangler/
+.venv-workers/
+python_modules/
+uv.lock
+pylock.toml
