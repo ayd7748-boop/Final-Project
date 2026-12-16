@@ -4,8 +4,8 @@
  * - الصفحات: من النت دايمًا (عشان البيانات تكون جديدة)، وإذا النت مقطوع نعرض صفحة /offline.
  * - ما نحفظ أي صفحة فيها بيانات المستخدم في الكاش.
  */
-const CACHE = 'studyflow-v1';
-const PRECACHE = ['/offline', '/static/css/style.css', '/static/js/main.js', '/static/img/logo.svg', '/static/img/logo-512.png'];
+const CACHE = 'studyflow-v2';
+const PRECACHE = ['/offline', '/static/css/style.css', '/static/js/main.js', '/static/img/logo.svg', '/static/img/icon-192.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting()));

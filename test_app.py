@@ -1063,12 +1063,14 @@ def test_more_features():
     c = client_with_csrf()
     manifest = c.get("/manifest.webmanifest")
     data = manifest.get_json(force=True)
-    assert manifest.status_code == 200 and data["start_url"] and data["icons"][0]["sizes"] == "512x512"
+    assert manifest.status_code == 200 and data["start_url"] and {i["sizes"] for i in data["icons"]} == {"192x192", "512x512"}
     sw = c.get("/sw.js")
     assert sw.status_code == 200 and sw.headers["Service-Worker-Allowed"] == "/" and b"caches" in sw.data
     sw.close()
     assert "بدون إنترنت" in c.get("/offline").get_data(as_text=True)
     assert 'rel="manifest"' in c.get("/guide").get_data(as_text=True)
+    for icon in data["icons"]:                                                 # الأيقونات موجودة فعلًا
+        assert os.path.exists(icon["src"].lstrip("/")), icon["src"]
 
 
 def test_brute_force_protection():

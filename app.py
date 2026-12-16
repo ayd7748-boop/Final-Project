@@ -1778,14 +1778,15 @@ def new_code(group_id):
 @app.get("/manifest.webmanifest")
 def manifest():
     """بيانات التطبيق: الاسم والأيقونة والألوان، عشان الجوال يقدر «يثبّت» الموقع كتطبيق."""
-    icon = url_for("static", filename="img/logo-512.png")
+    small, big = url_for("static", filename="img/icon-192.png"), url_for("static", filename="img/icon-512.png")
     data = {
         "name": "StudyFlow", "short_name": "StudyFlow", "lang": g.lang, "dir": "rtl" if g.lang == "ar" else "ltr",
         "description": _("نظّم يومك، وتابع إنجازك."),
         "start_url": "/?source=app", "scope": "/", "display": "standalone",
         "background_color": "#F6F7FB", "theme_color": "#0FA97A",
-        "icons": [{"src": icon, "sizes": "512x512", "type": "image/png", "purpose": "any"},
-                  {"src": icon, "sizes": "512x512", "type": "image/png", "purpose": "maskable"}],
+        "icons": [{"src": small, "sizes": "192x192", "type": "image/png", "purpose": "any"},
+                  {"src": big, "sizes": "512x512", "type": "image/png", "purpose": "any"},
+                  {"src": big, "sizes": "512x512", "type": "image/png", "purpose": "maskable"}],
         "shortcuts": [{"name": _("المهام"), "url": "/tasks"}, {"name": _("مؤقت التركيز"), "url": "/focus"},
                       {"name": _("الجدول"), "url": "/schedule"}],
     }
