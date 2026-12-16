@@ -62,10 +62,10 @@ def load_cloudflare_secrets():
 class Default(wsgi.entrypoint(app)):
     """نفس خادم الموقع، وفوقه scheduled: Cloudflare يناديها كل 5 دقائق (triggers.crons في wrangler.jsonc)."""
 
-    async def scheduled(self, controller, env, ctx):
-        """التذكيرات قبل المهام وملخص الصبح بالإيميل."""
-        copy_mail_settings(env)
-        use_cloudflare_env(env)
+    async def scheduled(self, *args):
+        """التذكيرات قبل المهام وملخص الصبح بالإيميل. الإعدادات وقاعدة D1 في self.env."""
+        copy_mail_settings(self.env)
+        use_cloudflare_env(self.env)
         with app.app_context():
             sent = run_scheduled_jobs(datetime.now(RIYADH))
         print(f"[cron] sent {sent} emails")
