@@ -70,14 +70,14 @@ python storage.py
 ```bash
 cd cloudflare
 python build.py            # ينسخ الكود ويحوّل templates و static لملفات Python
-uv run pywrangler deploy   # ينشر (يحتاج CLOUDFLARE_API_TOKEN)
+uv run pywrangler deploy --keep-vars   # ينشر (يحتاج CLOUDFLARE_API_TOKEN). --keep-vars يحافظ على متغيرات لوحة Cloudflare
 ```
 
 الفرق عن Vercel: Cloudflare يشغّل Python داخل WebAssembly (Pyodide)، فما فيه ملفات دائمة ولا `scrypt`:
 - الحفظ في **D1** (كلاس `D1Store` في `storage.py`)، ويختاره `open_store` تلقائيًا.
 - القوالب والملفات الثابتة تنحفظ داخل الكود وقت البناء (`cf_templates.py` و `cf_static.py`).
 - كلمات المرور بـ **PBKDF2** (`passwords.py`) بدل scrypt.
-- إرسال الإيميل (SMTP) ما يشتغل هناك، فالرسائل تنحفظ في لوحة المشرف بس.
+- الإيميل ينرسل لـ Gmail عن طريق `connect()` من Cloudflare (`cloudflare/cf_smtp.py`)، وإعداداته `MAIL_USERNAME` و `MAIL_PASSWORD` في **Settings ← Variables and Secrets** حق الـ Worker.
 
 ## المساعد الذكي
 
