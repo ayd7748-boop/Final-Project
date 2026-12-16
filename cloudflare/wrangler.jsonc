@@ -17,5 +17,7 @@
   ],
   "workers_dev": true,          // الرابط: https://studyflow.studyflow-team.workers.dev
   "preview_urls": false,
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // كل 5 دقائق: تذكير قبل المهام + ملخص الصبح (دالة scheduled في worker.py)
+  "triggers": { "crons": ["*/5 * * * *"] }
 }

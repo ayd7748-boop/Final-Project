@@ -1130,3 +1130,16 @@ input, select, textarea { background: var(--surface); color: var(--ink); }
 .btn-danger:hover { filter: brightness(.92); }
 .small-dd { font-size: 1.05rem !important; }
 .reminder-toast { border-color: var(--mark) !important; background: var(--tint-yellow) !important; }
+
+/* ---------- تأكيد الإيميل / نسيت كلمة المرور ---------- */
+.auth-narrow { grid-template-columns: minmax(0, 440px); justify-content: center; min-height: 0; }
+.auth-title { font-size: 1.5rem; margin: 0 0 8px; }
+.auth-forgot { text-align: center; margin: 4px 0 0; font-size: .92rem; }
+.code-input { font-size: 1.6rem; letter-spacing: .4em; text-align: center; font-variant-numeric: tabular-nums; }
+.auth-card .inline-form { display: block; margin-top: 10px; }
+.change-email { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+.change-email summary { cursor: pointer; color: var(--flow); font-weight: 600; }
+.change-email form { margin-top: 12px; display: grid; gap: 12px; }
+.link-btn { background: none; border: 0; color: var(--muted); text-decoration: underline; cursor: pointer; font: inherit; min-height: 0; padding: 0; }
+.account-form .check-row { margin: 6px 0; }
+.auth-narrow .auth-card > form:not(.auth-switch) { display: grid; gap: 14px; }

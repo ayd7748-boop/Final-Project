@@ -28,6 +28,15 @@
       {% if is_register %}<small class="hint">{{ _('3 إلى 20 حرفًا، بدون مسافات. لا تستخدم اسمك الحقيقي.') }}</small>{% endif %}
     </div>
 
+    {% if is_register %}
+      <div class="field">
+        <label for="email">{{ _('الإيميل') }}</label>
+        <input id="email" name="email" type="email" value="{{ email }}" required maxlength="120"
+               autocomplete="email" autocapitalize="off" spellcheck="false" dir="ltr">
+        <small class="hint">{{ _('نرسل لك رمز تحقق، وعليه تجيك التذكيرات وتنبيهات الحماية.') }}</small>
+      </div>
+    {% endif %}
+
     <div class="field">
       <label for="password">{{ _('كلمة المرور') }}</label>
       <input id="password" name="password" type="password" required minlength="6" maxlength="128"
@@ -42,6 +51,10 @@
     {% endif %}
 
     <button class="btn btn-primary btn-block" type="submit">{{ _('إنشاء الحساب') if is_register else _('دخول') }}</button>
+
+    {% if not is_register %}
+      <p class="auth-forgot"><a class="link" href="{{ url_for('forgot_password') }}">{{ _('نسيت كلمة المرور؟') }}</a></p>
+    {% endif %}
 
     <p class="auth-switch">
       {% if is_register %}

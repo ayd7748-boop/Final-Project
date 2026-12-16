@@ -18,6 +18,7 @@ app.py — تطبيق StudyFlow الحقيقي (Flask).
     python app.py
 البيانات تُحفظ في ملفات CSV داخل data/ ، وعلى Vercel في قاعدة Neon (انظر storage.py).
 """
+import contextlib
 import csv
 import hashlib
 import io
@@ -37,7 +38,7 @@ from flask.sessions import SecureCookieSessionInterface
 import assistant as helper
 from i18n import LANGS, _, count_label, current_lang, day_label, month_name, pick_lang, time_label, weekday_name
 from passwords import check_password, hash_password
-from mailer import REASONS as MAIL_REASONS, mail_settings, send_alert_email, send_contact_email
+from mailer import REASONS as MAIL_REASONS, mail_settings, send_alert_email, send_contact_email, send_email
 from storage import open_store
 
 # ---------- الإعدادات ----------
@@ -54,6 +55,11 @@ FOCUS_MINUTES = (1, 180)          # أقل وأكثر مدة لجلسة تركي
 SITE_URL = "https://studyflow.studyflow-team.workers.dev"   # الموقع الرسمي (Cloudflare)
 THEMES = ("light", "dark")
 REMIND_MINUTES = 15               # التنبيه قبل موعد المهمة بكم دقيقة
+CODE_MINUTES = 15                 # رمز التحقق من الإيميل يصلح كم دقيقة
+RESET_MINUTES = 30                # رابط استرجاع كلمة المرور يصلح كم دقيقة
+CODE_TRIES = 5                    # كم مرة تقدر تكتب الرمز غلط
+RESEND_SECONDS = 60               # أقل وقت بين إرسال رمزين
+SUMMARY_HOUR = 7                  # ملخص الصبح الساعة 7 بتوقيت الرياض
 MAX_ATTEMPTS = 5                  # عدد محاولات الدخول الغلط المسموحة...
 BLOCK_MINUTES = 10                # ...خلال هالمدة، وبعدها يتقفل الدخول نفس المدة
 SCHEDULE_HOURS = (6, 24)          # ساعات جدول الأسبوع: من 6 الصبح إلى 12 بالليل
@@ -82,6 +88,10 @@ ACTIONS = {
     "delete_account": ("حذف حسابه", "delete"),
     "login_blocked": ("قفل الدخول بسبب محاولات كثيرة", "warn"),
     "admin_blocked": ("قفل دخول المشرف بسبب محاولات كثيرة", "warn"),
+    "verify_email": ("أكّد إيميله", "user"),
+    "change_email": ("غيّر إيميله", "user"),
+    "forgot_password": ("طلب استرجاع كلمة المرور", "mail"),
+    "reset_password": ("غيّر كلمة المرور من رابط الإيميل", "user"),
 }
 
 # نفس الأحداث بصيغة المتكلم لصفحة "السجل" الخاصة بالمستخدم
@@ -92,7 +102,8 @@ MY_ACTIONS = {
     "reopen_task": "أعدت فتح مهمة", "delete_task": "حذفت مهمة", "contact": "أرسلت رسالة",
     "focus": "أنهيت جلسة تركيز", "assistant_plan": "طبّقت خطة المساعد على جدولك",
     "edit_task": "عدّلت مهمة", "edit_subject": "عدّلت تصنيف",
-    "change_password": "غيّرت كلمة المرور",
+    "change_password": "غيّرت كلمة المرور", "verify_email": "أكّدت إيميلك", "change_email": "غيّرت إيميلك",
+    "forgot_password": "طلبت رابط استرجاع كلمة المرور", "reset_password": "غيّرت كلمة المرور من رابط الإيميل",
 }
 
 
@@ -218,6 +229,21 @@ def validate_username(name):
     if not USERNAME_RE.match(name):
         return _("اسم المستخدم من 3 إلى 20 حرفًا: حروف أو أرقام أو _ بدون مسافات.")
     return None
+
+
+def validate_email(email):
+    """يرجع رسالة خطأ إذا الإيميل فاضي أو شكله غلط، أو None إذا سليم."""
+    if not email:
+        return _("اكتب إيميلك.")
+    if not clean_email(email):
+        return _("الإيميل غير صحيح. مثال: name@gmail.com")
+    return None
+
+
+def email_taken(email, except_id=None):
+    """هل الإيميل مستخدم في حساب ثاني؟ (بدون فرق بين الحروف الكبيرة والصغيرة)."""
+    email = (email or "").strip().lower()
+    return any(u["email"].lower() == email and u["id"] != except_id for u in store().all("users") if u["email"])
 
 
 def validate_password(password, confirm=None):
@@ -449,6 +475,8 @@ def login_required(view):
         """يشغّل الصفحة إذا المستخدم مسجّل، وإلا يرجع تحويلًا لصفحة الدخول."""
         if g.user is None:
             return redirect(url_for("login", next=request.path))
+        if not g.user["email_verified"]:
+            return redirect(url_for("verify_email"))      # لازم يأكد إيميله قبل ما يستخدم الموقع
         return view(*args, **kwargs)
     return wrapper
 
@@ -500,6 +528,20 @@ def record_failure(keys, kind, username):
         store().add("attempts", {"key": key, "created_at": now_iso()})
         if recent_attempts(key) == MAX_ATTEMPTS:
             reached = True
+    if reached and kind == "login":
+        owner = next((u for u in store().all("users", email_verified=True)
+                      if u["username"].lower() == username.lower()), None)
+        if owner:
+            with language(owner["lang"]):
+                email_user(owner, _("⚠️ محاولات دخول على حسابك"), [
+                    _("أهلًا {name}!", name=owner["username"]),
+                    "",
+                    _("فيه {n} محاولات دخول غلط على حسابك خلال {m} دقائق، فقفلنا الدخول {m} دقائق للحماية.",
+                      n=MAX_ATTEMPTS, m=BLOCK_MINUTES),
+                    _("عنوان الجهاز (IP): {ip}", ip=client_ip()),
+                    "",
+                    _("إذا كنت أنت، انتظر شوي وجرب. وإذا ما كنت أنت، غيّر كلمة المرور من صفحة «حسابي»."),
+                ])
     if reached:
         action = "admin_blocked" if kind == "admin" else "login_blocked"
         detail = f"{username[:20] or '—'} · {client_ip()}"
@@ -522,6 +564,143 @@ def clear_failures(keys):
     """يمسح المحاولات الغلط بعد دخول صحيح."""
     for key in keys:
         store().delete("attempts", key=key)
+
+
+# ---------- الإيميل: رموز التحقق، الاسترجاع، والتنبيهات ----------
+def code_hash(user_id, purpose, code):
+    """بصمة الرمز (نحفظها بدل الرمز نفسه، فلو أحد شاف القاعدة ما يعرف الرمز)."""
+    return hashlib.sha256(f"{user_id}:{purpose}:{code}".encode("utf-8")).hexdigest()
+
+
+def latest_code(user_id, purpose):
+    """آخر رمز مرسل للمستخدم لهالغرض، أو None."""
+    codes = store().all("codes", user_id=user_id, purpose=purpose)
+    return codes[-1] if codes else None
+
+
+def code_age(code, now=None):
+    """كم ثانية مرت من إرسال الرمز."""
+    moment = to_local(code["created_at"])
+    now = now or datetime.now(timezone.utc)
+    return (now - moment).total_seconds() if moment else 10 ** 9
+
+
+@contextlib.contextmanager
+def language(lang):
+    """يكتب الإيميل بلغة المستخدم: داخل هالـ with، الدالة _() تترجم لـ lang."""
+    previous = g.get("lang")
+    g.lang = lang if lang in LANGS else "ar"
+    try:
+        yield
+    finally:
+        g.lang = previous
+
+
+def email_user(user, subject, lines):
+    """يرسل إيميل للمستخدم إذا عنده إيميل. subject و lines لازم تكون مترجمة أصلًا."""
+    return send_email(user.get("email"), subject, lines)
+
+
+def send_verify_code(user, email):
+    """يرسل رمز تحقق من 6 أرقام للإيميل email. يرجع "sent" أو "wait" (أرسلنا قبل شوي) أو "failed"."""
+    last = latest_code(user["id"], "verify")
+    if last and code_age(last) < RESEND_SECONDS:
+        return "wait"
+    store().delete("codes", user_id=user["id"], purpose="verify")
+    code = f"{secrets.randbelow(10 ** 6):06d}"
+    store().add("codes", {"user_id": user["id"], "purpose": "verify", "code_hash": code_hash(user["id"], "verify", code),
+                          "created_at": now_iso(), "tries": 0})
+    with language(user.get("lang")):
+        sent = send_email(email, _("رمز التحقق: {code}", code=code), [
+            _("أهلًا {name}!", name=user["username"]),
+            "",
+            _("رمز التحقق من إيميلك في StudyFlow هو:"),
+            "",
+            f"    {code}",
+            "",
+            _("الرمز يصلح {n} دقيقة. إذا ما سجلت في StudyFlow، تجاهل هالرسالة.", n=CODE_MINUTES),
+        ])
+    return "sent" if sent else "failed"
+
+
+def check_verify_code(user, code):
+    """هل الرمز صحيح؟ الرمز يصلح CODE_MINUTES دقيقة و CODE_TRIES محاولات. الصحيح ينمسح بعد استخدامه."""
+    last = latest_code(user["id"], "verify")
+    code = "".join((code or "").split())
+    if last is None or code_age(last) > CODE_MINUTES * 60 or last["tries"] >= CODE_TRIES:
+        return False
+    if not secrets.compare_digest(last["code_hash"], code_hash(user["id"], "verify", code)):
+        store().update("codes", last["id"], tries=last["tries"] + 1)
+        return False
+    store().delete("codes", user_id=user["id"], purpose="verify")
+    return True
+
+
+def find_reset(token):
+    """صاحب رابط الاسترجاع token (والرمز نفسه)، أو (None, None) إذا الرابط غلط أو انتهى."""
+    if not token or len(token) > 100:
+        return None, None
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    for code in store().all("codes", purpose="reset", code_hash=digest):
+        if code_age(code) <= RESET_MINUTES * 60:
+            user = store().get("users", code["user_id"])
+            if user:
+                return user, code
+    return None, None
+
+
+def run_scheduled_jobs(now):
+    """يشتغل تلقائيًا كل 5 دقائق على Cloudflare: تذكير قبل المهمة، وملخص الصبح.
+
+    now = الوقت الحالي بتوقيت الرياض. يرجع عدد الإيميلات المرسلة (للاختبار).
+    """
+    today = now.date().isoformat()
+    sent = 0
+    for user in store().all("users", email_verified=True):
+        tasks = store().all("tasks", user_id=user["id"])
+        with language(user["lang"]):
+            if user["notify_reminders"]:
+                for item in due_soon(tasks, now):
+                    task = store().get("tasks", item["id"])
+                    if task["reminded"]:
+                        continue
+                    store().update("tasks", task["id"], reminded=True)
+                    if email_user(user, _("تذكير: «{title}» الساعة {time}", title=task["title"], time=item["time"]), [
+                        _("أهلًا {name}!", name=user["username"]),
+                        "",
+                        _("مهمتك «{title}» تبدأ الساعة {time} (بعد {n} دقيقة).", title=task["title"], time=item["time"], n=item["in"]),
+                        _("التصنيف: {name}", name=task["subject"]),
+                        "",
+                        _("بالتوفيق! افتح مؤقت التركيز وابدأ: {url}", url=f"{SITE_URL}/focus?task={task['id']}"),
+                    ]):
+                        sent += 1
+            if user["notify_summary"] and now.hour == SUMMARY_HOUR and user["summary_sent"] != today:
+                store().update("users", user["id"], summary_sent=today)
+                pending = sorted((t for t in tasks if not t["done"]), key=task_sort_key)
+                todays = [t for t in pending if t["due_date"] == today]
+                late = [t for t in pending if t["due_date"] and t["due_date"] < today]
+                if todays or late:
+                    lines = [_("صباح الخير {name}! ☀️", name=user["username"]), ""]
+                    if todays:
+                        lines.append(_("مهامك اليوم ({n}):", n=len(todays)))
+                        lines += [f"  • {clock_label(t['due_time']) + ' · ' if t['due_time'] else ''}{t['title']} ({t['subject']})"
+                                  for t in todays]
+                        lines.append("")
+                    if late:
+                        lines.append(_("متأخرة ({n}):", n=len(late)))
+                        lines += [f"  • {t['title']} ({t['due_date']})" for t in late[:10]]
+                        lines.append("")
+                    lines.append(_("افتح StudyFlow: {url}", url=SITE_URL))
+                    if email_user(user, _("ملخص يومك"), lines):
+                        sent += 1
+    return sent
+
+
+def use_cloudflare_env(env):
+    """للمهام المجدولة على Cloudflare (ما فيها طلب): نفتح قاعدة D1 من env."""
+    global _store
+    if _store is None:
+        _store = open_store(env)
 
 
 def is_ajax():
@@ -566,10 +745,15 @@ def register():
     username = ""
     if request.method == "POST":
         username = request.form.get("username", "").strip()
+        email = request.form.get("email", "").strip()
         password = request.form.get("password", "")
-        error = validate_username(username) or validate_password(password, request.form.get("confirm", ""))
-        if not error and any(u["username"].lower() == username.lower() for u in store().all("users")):
+        error = (validate_username(username) or validate_email(email)
+                 or validate_password(password, request.form.get("confirm", "")))
+        users = store().all("users")
+        if not error and any(u["username"].lower() == username.lower() for u in users):
             error = _("اسم المستخدم مأخوذ. جرّب اسمًا آخر.")
+        if not error and email_taken(email):
+            error = _("هذا الإيميل مسجّل بحساب ثاني.")
         if error:
             flash(error, "error")
         else:
@@ -577,6 +761,8 @@ def register():
                 "username": username,
                 "password_hash": hash_password(password),
                 "created_at": now_iso(),
+                "email": email.lower(), "email_verified": False, "lang": g.lang,
+                "notify_reminders": True, "notify_summary": True,
             })
             was_admin = session.get("admin_ok")
             session.clear()  # جلسة جديدة بعد الدخول (حماية من سرقة الجلسة)
@@ -585,9 +771,10 @@ def register():
             session.permanent = True
             session["user_id"] = user["id"]
             log_event("register", user=user)
-            flash(_("أهلًا {name}! حسابك جاهز. ابدأ بإضافة تصنيف.", name=username), "success")
-            return redirect(url_for("subjects"))
-    return render_template("auth.html", mode="register", username=username)
+            send_verify_code(user, user["email"])
+            return redirect(url_for("verify_email"))
+    return render_template("auth.html", mode="register", username=username,
+                           email=request.form.get("email", "") if request.method == "POST" else "")
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -613,6 +800,10 @@ def login():
             session.permanent = True
             session["user_id"] = user["id"]
             log_event("login", user=user)
+            if not user["email_verified"]:
+                if user["email"]:
+                    send_verify_code(user, user["email"])
+                return redirect(url_for("verify_email"))
             return redirect(safe_next(request.args.get("next")))
         if user:
             log_event("login_failed", user=user)
@@ -621,6 +812,108 @@ def login():
             return render_template("auth.html", mode="login", username=username), 429
         flash(_("اسم المستخدم أو كلمة المرور غير صحيحة."), "error")
     return render_template("auth.html", mode="login", username=username)
+
+
+@app.route("/verify", methods=["GET", "POST"])
+def verify_email():
+    """تأكيد الإيميل: نرسل رمز من 6 أرقام ويكتبه المستخدم. والحساب القديم اللي ما له إيميل يضيفه هنا."""
+    if g.user is None:
+        return redirect(url_for("login"))
+    if g.user["email_verified"]:
+        return redirect(url_for("dashboard"))
+    user = g.user
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action == "email":                                   # يضيف أو يصحح الإيميل
+            email = request.form.get("email", "").strip()
+            error = validate_email(email) or (_("هذا الإيميل مسجّل بحساب ثاني.") if email_taken(email, user["id"]) else None)
+            if error:
+                flash(error, "error")
+            else:
+                user = store().update("users", user["id"], email=email.lower())
+                store().delete("codes", user_id=user["id"], purpose="verify")
+                send_verify_code(user, user["email"])
+                flash(_("أرسلنا رمز لـ {email}.", email=user["email"]), "success")
+        elif action == "resend":
+            status = send_verify_code(user, user["email"])
+            if status == "wait":
+                flash(_("انتظر دقيقة قبل ما نرسل رمز ثاني."), "error")
+            elif status == "failed":
+                flash(_("ما قدرنا نرسل الإيميل الحين. جرب بعد شوي."), "error")
+            else:
+                flash(_("أرسلنا رمز جديد."), "success")
+        else:
+            if check_verify_code(user, request.form.get("code", "")):
+                store().update("users", user["id"], email_verified=True)
+                log_event("verify_email")
+                flash(_("تم تأكيد إيميلك! أهلًا {name} 🎉", name=user["username"]), "success")
+                return redirect(url_for("subjects") if not store().all("subjects", user_id=user["id"]) else url_for("dashboard"))
+            flash(_("الرمز غلط أو انتهى. اطلب رمز جديد إذا احتجت."), "error")
+        return redirect(url_for("verify_email"))
+    return render_template("verify.html", user=user)
+
+
+@app.route("/forgot", methods=["GET", "POST"])
+def forgot_password():
+    """نسيت كلمة المرور: نرسل رابط للإيميل المسجل. الرد نفسه دايمًا (ما نكشف مين عنده حساب)."""
+    if request.method == "POST":
+        keys = [f"forgot:{client_ip()}"]
+        if blocked(keys):
+            flash(_("طلبات كثيرة. انتظر {n} دقائق وجرب مرة ثانية.", n=BLOCK_MINUTES), "error")
+            return render_template("forgot.html"), 429
+        for key in keys:                                        # كل طلب ينحسب، عشان ما أحد يغرق الإيميلات
+            store().add("attempts", {"key": key, "created_at": now_iso()})
+        wanted = request.form.get("who", "").strip().lower()
+        user = next((u for u in store().all("users", email_verified=True)
+                     if wanted and wanted in (u["username"].lower(), u["email"].lower())), None)
+        if user:
+            token = secrets.token_urlsafe(32)
+            store().delete("codes", user_id=user["id"], purpose="reset")
+            store().add("codes", {"user_id": user["id"], "purpose": "reset", "tries": 0, "created_at": now_iso(),
+                                  "code_hash": hashlib.sha256(token.encode("utf-8")).hexdigest()})
+            link = url_for("reset_password", token=token, _external=True)
+            with language(user["lang"]):
+                email_user(user, _("استرجاع كلمة المرور"), [
+                    _("أهلًا {name}!", name=user["username"]),
+                    "",
+                    _("أحد (غالبًا أنت) طلب تغيير كلمة المرور. افتح الرابط هذا خلال {n} دقيقة:", n=RESET_MINUTES),
+                    "",
+                    link,
+                    "",
+                    _("إذا ما طلبت هذا، تجاهل الرسالة وكلمة مرورك ما تتغير."),
+                ])
+            log_event("forgot_password", user=user)
+        flash(_("إذا عندك حساب بهالإيميل أو الاسم، وصلك رابط خلال دقيقة. شيك على Spam بعد."), "success")
+        return redirect(url_for("login"))
+    return render_template("forgot.html")
+
+
+@app.route("/reset/<token>", methods=["GET", "POST"])
+def reset_password(token):
+    """صفحة كلمة المرور الجديدة من رابط الإيميل. الرابط يشتغل مرة وحدة وخلال RESET_MINUTES دقيقة."""
+    user, code = find_reset(token)
+    if user is None:
+        flash(_("الرابط غلط أو انتهى. اطلب رابط جديد."), "error")
+        return redirect(url_for("forgot_password"))
+    if request.method == "POST":
+        password = request.form.get("password", "")
+        error = validate_password(password, request.form.get("confirm", ""))
+        if error:
+            flash(error, "error")
+            return render_template("reset.html", token=token), 400
+        store().update("users", user["id"], password_hash=hash_password(password))
+        store().delete("codes", user_id=user["id"], purpose="reset")
+        clear_failures([f"user:{user['username'].lower()}"])
+        log_event("reset_password", user=user)
+        with language(user["lang"]):
+            email_user(user, _("تغيّرت كلمة المرور"), [
+                _("أهلًا {name}!", name=user["username"]),
+                "",
+                _("تغيّرت كلمة مرور حسابك في StudyFlow الحين. إذا ما كنت أنت، راسلنا على طول."),
+            ])
+        flash(_("تم تغيير كلمة المرور. سجّل دخولك."), "success")
+        return redirect(url_for("login"))
+    return render_template("reset.html", token=token)
 
 
 @app.post("/logout")
@@ -637,8 +930,38 @@ def logout():
 @app.route("/account", methods=["GET", "POST"])
 @login_required
 def account():
-    """صفحة الحساب: معلوماتك، وتغيير كلمة المرور، وحذف الحساب."""
-    if request.method == "POST" and request.form.get("action") == "password":
+    """صفحة الحساب: معلوماتك، وتغيير كلمة المرور والإيميل والتنبيهات، وحذف الحساب."""
+    action = request.form.get("action") if request.method == "POST" else None
+    if action == "notify":
+        store().update("users", g.user["id"], notify_reminders=bool(request.form.get("notify_reminders")),
+                       notify_summary=bool(request.form.get("notify_summary")))
+        flash(_("تم حفظ إعدادات التنبيهات."), "success")
+        return redirect(url_for("account"))
+    if action == "email":
+        email = request.form.get("email", "").strip()
+        error = None
+        if not check_password(g.user["password_hash"], request.form.get("current", "")):
+            error = _("كلمة المرور الحالية غير صحيحة.")
+        else:
+            error = validate_email(email) or (_("هذا الإيميل مسجّل بحساب ثاني.") if email_taken(email, g.user["id"]) else None)
+            if not error and email.lower() == g.user["email"]:
+                error = _("هذا نفس إيميلك الحالي.")
+        if error:
+            flash(error, "error")
+            return render_template("account.html", **account_stats()), 400
+        old = g.user["email"]
+        if old:                                                 # ننبه الإيميل القديم احتياطًا
+            email_user(g.user, _("تغيّر إيميل حسابك"), [
+                _("أهلًا {name}!", name=g.user["username"]),
+                "",
+                _("إيميل حسابك في StudyFlow تغيّر إلى {email}. إذا ما كنت أنت، راسلنا على طول.", email=email.lower()),
+            ])
+        user = store().update("users", g.user["id"], email=email.lower(), email_verified=False)
+        store().delete("codes", user_id=user["id"], purpose="verify")
+        log_event("change_email")
+        send_verify_code(user, user["email"])
+        return redirect(url_for("verify_email"))
+    if action == "password":
         current = request.form.get("current", "")
         new = request.form.get("password", "")
         error = None
@@ -653,6 +976,11 @@ def account():
             return render_template("account.html", **account_stats()), 400
         store().update("users", g.user["id"], password_hash=hash_password(new))
         log_event("change_password")
+        email_user(g.user, _("تغيّرت كلمة المرور"), [
+            _("أهلًا {name}!", name=g.user["username"]),
+            "",
+            _("تغيّرت كلمة مرور حسابك في StudyFlow الحين. إذا ما كنت أنت، راسلنا على طول."),
+        ])
         flash(_("تم تغيير كلمة المرور."), "success")
         return redirect(url_for("account"))
     return render_template("account.html", **account_stats())
@@ -661,7 +989,8 @@ def account():
 def account_stats():
     """أرقام صفحة الحساب: تاريخ الإنشاء وعدد التصنيفات والمهام وجلسات التركيز."""
     created = to_local(g.user["created_at"])
-    return {"created": f"{created.day} {month_name(created.month)} {created.year}" if created else "",
+    return {"remind_minutes": REMIND_MINUTES,
+            "created": f"{created.day} {month_name(created.month)} {created.year}" if created else "",
             "counts": {"subjects": len(store().all("subjects", user_id=g.user["id"])),
                        "tasks": len(store().all("tasks", user_id=g.user["id"])),
                        "focus": len(store().all("focus", user_id=g.user["id"]))}}
@@ -669,7 +998,7 @@ def account_stats():
 
 def delete_user_data(user_id):
     """يحذف كل بيانات المستخدم: تصنيفاته ومهامه وجلسات تركيزه وسجله ورسائله، ثم الحساب نفسه."""
-    for table in ("subjects", "tasks", "focus", "logs", "messages"):
+    for table in ("subjects", "tasks", "focus", "logs", "messages", "codes"):
         store().delete(table, user_id=user_id)
     store().delete("users", id=user_id)
 
@@ -1159,7 +1488,7 @@ def edit_task(task_id):
         if error:
             flash(error, "error")
             return render_template("task_edit.html", task={**task, **request.form.to_dict()}, subjects=subjects), 400
-        store().update("tasks", task_id, **fields)
+        store().update("tasks", task_id, reminded=False, **fields)   # الوقت يمكن تغيّر، فنذكّره من جديد
         log_event("edit_task", fields["title"])
         flash(_("تم حفظ التعديل."), "success")
         return redirect(safe_next(request.form.get("next") or url_for("tasks")))

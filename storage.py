@@ -16,12 +16,17 @@ import threading
 
 # أعمدة كل جدول ونوع كل عمود. أي عمود ناقص يأخذ قيمة فارغة من نوعه.
 TABLES = {
-    "users": {"id": int, "username": str, "password_hash": str, "created_at": str},
+    "users": {
+        "id": int, "username": str, "password_hash": str, "created_at": str,
+        "email": str, "email_verified": bool, "lang": str,        # الإيميل ولغة الإيميلات
+        "notify_reminders": bool, "notify_summary": bool, "summary_sent": str,   # التنبيهات
+    },
     "subjects": {"id": int, "user_id": int, "name": str, "color": str, "group": str, "created_at": str},
     "tasks": {
         "id": int, "user_id": int, "title": str, "subject": str, "due_date": str,
         "due_time": str, "duration": int,  # وقت المهمة (HH:MM) ومدتها بالدقائق، للجدول
         "repeat": str,                     # التكرار: "" أو "daily" أو "weekly"
+        "reminded": bool,                  # انرسل تذكير بالإيميل قبل موعدها؟
         "priority": str, "done": bool, "created_at": str, "done_at": str,
     },
     "logs": {"id": int, "user_id": int, "username": str, "action": str, "detail": str, "created_at": str},
@@ -32,6 +37,8 @@ TABLES = {
     "focus": {"id": int, "user_id": int, "task_id": int, "task_title": str, "minutes": int, "created_at": str},
     # محاولات الدخول الغلط (للحماية من تخمين كلمات المرور). key مثل "user:sara" أو "ip:1.2.3.4"
     "attempts": {"id": int, "key": str, "created_at": str},
+    # رموز التحقق من الإيميل وروابط استرجاع كلمة المرور (نحفظ بصمتها بس، مو الرمز نفسه)
+    "codes": {"id": int, "user_id": int, "purpose": str, "code_hash": str, "created_at": str, "tries": int},
     "settings": {"id": int, "key": str, "value": str},
 }
 

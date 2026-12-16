@@ -97,7 +97,7 @@
   </div>
   {% endblock %}
 
-  <script>window.SF_I18N = {{ js_strings|tojson }};{% if g.user %} window.SF_REMINDERS = {{ url_for('reminders')|tojson }};{% endif %}</script>
+  <script>window.SF_I18N = {{ js_strings|tojson }};{% if g.user and g.user.email_verified %} window.SF_REMINDERS = {{ url_for('reminders')|tojson }};{% endif %}</script>
   <script src="{{ url_for('static', filename='js/main.js') }}" defer></script>
   {% block scripts %}{% endblock %}
 </body>

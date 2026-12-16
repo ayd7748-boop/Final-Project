@@ -6,6 +6,7 @@ test_app.py — اختبارات assert لـ StudyFlow.
     python test_app.py
 تشتغل على ملفات CSV في مجلد مؤقت، فما تلمس بياناتك الحقيقية.
 """
+import contextlib
 import os
 import tempfile
 from datetime import date, datetime, timedelta, timezone
@@ -471,6 +472,32 @@ def post(client, url, **data):
     return client.post(url, data={"csrf_token": "t", **data})
 
 
+def signup(client, username, password="secret1"):
+    """ينشئ حساب بإيميل ويعتبره مؤكّد (عشان باقي الاختبارات ما تحتاج الرمز)."""
+    r = post(client, "/register", username=username, email=f"{username.lower()}@example.com",
+             password=password, confirm=password)
+    user = studyflow.store().all("users", username=username)[0]
+    studyflow.store().update("users", user["id"], email_verified=True)
+    return r
+
+
+@contextlib.contextmanager
+def mailbox():
+    """يلتقط الإيميلات بدل ما ترسل فعلًا: كل إيميل = (المستلم، العنوان، النص)."""
+    sent, original = [], mailer.SEND
+    saved = {k: os.environ.pop(k, None) for k in ("MAIL_USERNAME", "MAIL_PASSWORD")}
+    os.environ["MAIL_USERNAME"], os.environ["MAIL_PASSWORD"] = "site@gmail.com", "app-pass"
+    mailer.SEND = lambda sender, password, to, email: sent.append((to, email["Subject"], email.get_content()))
+    try:
+        yield sent
+    finally:
+        mailer.SEND = original
+        for k, v in saved.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
+
+
 def test_full_flow():
     c = client_with_csrf()
     landing = c.get("/")                                            # الزائر يشوف صفحة التعريف
@@ -490,10 +517,10 @@ def test_full_flow():
     assert r.headers["Location"] == "/"                              # ما نحوّل لموقع خارجي
     assert 'lang="ar" dir="rtl"' in c.get("/guide").get_data(as_text=True)
 
-    r = post(c, "/register", username="tester", password="secret1", confirm="secret1")
+    r = signup(c, "tester")
     assert r.status_code == 302
     dup = client_with_csrf()
-    r = post(dup, "/register", username="TESTER", password="secret1", confirm="secret1")
+    r = post(dup, "/register", username="TESTER", email="new@example.com", password="secret1", confirm="secret1")
     assert "مأخوذ" in r.get_data(as_text=True)                     # نفس الاسم بحروف كبيرة مرفوض
 
     post(c, "/subjects/add", name="الرياضيات", group="دراسة", color="#3B5BDB")
@@ -558,7 +585,7 @@ def test_full_flow():
     assert store.get("tasks", quick["id"])["due_time"] == "23:00"       # لها وقت أصلًا: ما تتغير
     post(c, "/assistant/plan", day="2020-01-01", task_id=str(quick["id"]), start="08:00", end="09:00")
     intruder = client_with_csrf()
-    post(intruder, "/register", username="intruder", password="secret1", confirm="secret1")
+    signup(intruder, "intruder")
     post(intruder, "/assistant/plan", day=today_iso, task_id=str(timed["id"]), start="08:00", end="09:00")  # مهمة غيره
     assert store.get("tasks", timed["id"])["due_time"] == "16:30" and store.get("tasks", quick["id"]) == before
     post(c, "/tasks/add", title="بدون وقت", subject="الرياضيات", priority="low")
@@ -593,7 +620,7 @@ def test_full_flow():
 
     # مستخدم ثاني ما يقدر يعدّل مهام الأول
     c2 = client_with_csrf()
-    post(c2, "/register", username="other", password="secret1", confirm="secret1")
+    signup(c2, "other")
     assert post(c2, f"/tasks/{tasks[0]['id']}/delete").status_code == 404
     assert post(c2, f"/tasks/{tasks[0]['id']}/toggle").status_code == 404   # ولا يبدّل حالتها
     math = store.all("subjects", user_id=user["id"], name="الرياضيات")[0]
@@ -679,7 +706,7 @@ def test_new_helpers():
 def test_new_features():
     store = studyflow.store()
     c = client_with_csrf()
-    post(c, "/register", username="newbie", password="secret1", confirm="secret1")
+    signup(c, "newbie")
     user = store.all("users", username="newbie")[0]
     post(c, "/subjects/add", name="علوم", group="دراسة", color="#3B5BDB")
     post(c, "/subjects/add", name="فن", group="شخصي")
@@ -697,7 +724,7 @@ def test_new_features():
     assert post(c, f"/tasks/{task['id']}/edit", title="", subject="فن").status_code == 400     # خاطئ: عنوان فاضي
     assert post(c, f"/tasks/{task['id']}/edit", title="x", subject="مو موجود").status_code == 400
     other = client_with_csrf()
-    post(other, "/register", username="other2", password="secret1", confirm="secret1")
+    signup(other, "other2")
     assert other.get(f"/tasks/{task['id']}/edit").status_code == 404                       # مهمة غيره
 
     # تعديل تصنيف: الاسم الجديد ينتقل لمهامه
@@ -770,12 +797,159 @@ def test_new_features():
         os.environ.pop("KEEP_VERCEL", None)
 
 
+def code_from(mail):
+    """يطلع رمز الـ 6 أرقام من نص الإيميل."""
+    return re.search(r"\b(\d{6})\b", mail[2]).group(1)
+
+
+def test_email_features():
+    store = studyflow.store()
+    for a in store.all("attempts"):
+        store.delete("attempts", id=a["id"])
+    with mailbox() as sent:
+        # التسجيل يحتاج إيميل صحيح وغير مكرر
+        c = client_with_csrf()
+        r = post(c, "/register", username="mailer1", email="", password="secret1", confirm="secret1")
+        assert r.status_code == 200 and "اكتب إيميلك" in r.get_data(as_text=True)
+        r = post(c, "/register", username="mailer1", email="not-an-email", password="secret1", confirm="secret1")
+        assert "الإيميل غير صحيح" in r.get_data(as_text=True) and store.all("users", username="mailer1") == []
+        r = post(c, "/register", username="mailer1", email="Mailer1@Example.com", password="secret1", confirm="secret1")
+        assert r.status_code == 302 and r.headers["Location"].endswith("/verify")
+        user = store.all("users", username="mailer1")[0]
+        assert user["email"] == "mailer1@example.com" and not user["email_verified"]
+        assert len(sent) == 1 and sent[0][0] == "mailer1@example.com" and "رمز التحقق" in sent[0][1]
+        code = code_from(sent[0])
+        assert store.all("codes", user_id=user["id"])[0]["code_hash"] != code     # نحفظ البصمة مو الرمز
+        dup = client_with_csrf()
+        r = post(dup, "/register", username="mailer2", email="MAILER1@example.com", password="secret1", confirm="secret1")
+        assert "مسجّل بحساب ثاني" in r.get_data(as_text=True)                       # نفس الإيميل بحروف كبيرة
+
+        # قبل التأكيد: كل الصفحات تحوّل لصفحة الرمز
+        assert c.get("/tasks").headers["Location"].endswith("/verify")
+        assert "أرسلنا رمز من 6 أرقام" in c.get("/verify").get_data(as_text=True)
+        assert post(c, "/verify", action="resend").status_code == 302 and len(sent) == 1   # قبل دقيقة: ما نرسل
+        wrong = "000000" if code != "000000" else "111111"
+        post(c, "/verify", action="code", code=wrong)
+        assert not store.get("users", user["id"])["email_verified"]
+        assert store.all("codes", user_id=user["id"])[0]["tries"] == 1
+        r = post(c, "/verify", action="code", code=code[:3] + " " + code[3:])        # المسافة مقبولة
+        assert r.status_code == 302 and store.get("users", user["id"])["email_verified"]
+        assert store.all("codes", user_id=user["id"]) == []                         # الرمز ينمسح بعد الاستخدام
+        assert c.get("/tasks").status_code == 200
+        assert c.get("/verify").headers["Location"].endswith("/")                  # مؤكّد: يرجع للرئيسية
+
+        # الرمز ينقفل بعد 5 محاولات غلط، وينتهي بعد 15 دقيقة
+        with studyflow.app.test_request_context("/"):
+            studyflow.store().add("codes", {"user_id": 999, "purpose": "verify", "tries": 5, "created_at": studyflow.now_iso(),
+                                            "code_hash": studyflow.code_hash(999, "verify", "123456")})
+            assert not studyflow.check_verify_code({"id": 999}, "123456")
+            store.delete("codes", user_id=999)
+            old = (datetime.now(timezone.utc) - timedelta(minutes=studyflow.CODE_MINUTES + 1)).isoformat(timespec="seconds")
+            studyflow.store().add("codes", {"user_id": 999, "purpose": "verify", "tries": 0, "created_at": old,
+                                            "code_hash": studyflow.code_hash(999, "verify", "123456")})
+            assert not studyflow.check_verify_code({"id": 999}, "123456")
+            store.delete("codes", user_id=999)
+            assert not studyflow.check_verify_code({"id": 999}, "")
+
+        # حساب قديم بدون إيميل: يضيفه من صفحة التأكيد
+        legacy = store.add("users", {"username": "oldie", "password_hash": passwords.hash_password("secret1"),
+                                     "created_at": studyflow.now_iso(), "email": "", "email_verified": False})
+        old_client = client_with_csrf()
+        r = post(old_client, "/login", username="oldie", password="secret1")
+        assert r.headers["Location"].endswith("/verify")
+        assert "ما فيه إيميل" in old_client.get("/verify").get_data(as_text=True)
+        post(old_client, "/verify", action="email", email="mailer1@example.com")    # مأخوذ
+        assert store.get("users", legacy["id"])["email"] == ""
+        before = len(sent)
+        post(old_client, "/verify", action="email", email="oldie@example.com")
+        assert store.get("users", legacy["id"])["email"] == "oldie@example.com" and len(sent) == before + 1
+        post(old_client, "/verify", action="code", code=code_from(sent[-1]))
+        assert store.get("users", legacy["id"])["email_verified"]
+
+        # نسيت كلمة المرور: نفس الرد للكل، والرابط يشتغل مرة وحدة
+        before = len(sent)
+        anon = client_with_csrf()
+        r = post(anon, "/forgot", who="nobody-here")
+        assert r.status_code == 302 and len(sent) == before                          # ما نكشف إن الحساب مو موجود
+        post(anon, "/forgot", who="MAILER1@example.com")
+        assert len(sent) == before + 1 and "استرجاع" in sent[-1][1]
+        link = re.search(r"http://localhost(/reset/\S+)", sent[-1][2]).group(1)
+        assert "كلمة مرور جديدة" in anon.get(link).get_data(as_text=True)
+        assert post(anon, link, password="new-pass1", confirm="other").status_code == 400
+        r = post(anon, link, password="new-pass1", confirm="new-pass1")
+        assert r.headers["Location"].endswith("/login")
+        assert "تغيّرت كلمة المرور" in sent[-1][1]                                  # إيميل تنبيه بعد التغيير
+        assert anon.get(link).headers["Location"].endswith("/forgot")              # الرابط ما يشتغل مرتين
+        assert anon.get("/reset/fake-token").headers["Location"].endswith("/forgot")
+        assert post(anon, "/login", username="mailer1", password="new-pass1").status_code == 302
+        for _i in range(studyflow.MAX_ATTEMPTS):                                    # طلبات كثيرة تنقفل
+            post(anon, "/forgot", who="x")
+        assert post(anon, "/forgot", who="mailer1").status_code == 429
+        for a in store.all("attempts"):
+            store.delete("attempts", id=a["id"])
+
+        # صفحة الحساب: تغيير الإيميل يرجّعه غير مؤكّد ويرسل رمز + تنبيه للإيميل القديم
+        page = anon.get("/account").get_data(as_text=True)
+        assert "mailer1@example.com" in page and "تنبيهات الإيميل" in page
+        assert post(anon, "/account", action="email", email="new@example.com", current="wrong").status_code == 400
+        assert post(anon, "/account", action="email", email="oldie@example.com", current="new-pass1").status_code == 400
+        before = len(sent)
+        post(anon, "/account", action="email", email="fresh@example.com", current="new-pass1")
+        user = store.get("users", user["id"])
+        assert user["email"] == "fresh@example.com" and not user["email_verified"]
+        assert [m[0] for m in sent[before:]] == ["mailer1@example.com", "fresh@example.com"]
+        post(anon, "/verify", action="code", code=code_from(sent[-1]))
+        post(anon, "/account", action="notify", notify_reminders="1")                # نطفي ملخص الصبح
+        user = store.get("users", user["id"])
+        assert user["notify_reminders"] and not user["notify_summary"]
+        before = len(sent)
+        post(anon, "/account", action="password", current="new-pass1", password="new-pass2", confirm="new-pass2")
+        assert len(sent) == before + 1 and sent[-1][0] == "fresh@example.com"
+
+        # المهام المجدولة: تذكير مرة وحدة قبل المهمة، وملخص الصبح الساعة 7
+        now = datetime(2026, 12, 16, 7, 0, tzinfo=studyflow.RIYADH)
+        task = store.add("tasks", {"user_id": user["id"], "title": "مذاكرة", "subject": "علوم", "priority": "high",
+                                   "due_date": "2026-12-16", "due_time": "07:10", "duration": 30, "done": False,
+                                   "created_at": studyflow.now_iso()})
+        store.update("users", user["id"], notify_summary=True, lang="en")
+        before = len(sent)
+        with studyflow.app.app_context():
+            assert studyflow.run_scheduled_jobs(now) >= 2
+            mine = [m for m in sent[before:] if m[0] == "fresh@example.com"]
+            assert any("Reminder" in m[1] and "مذاكرة" in m[1] for m in mine)           # بلغة المستخدم
+            assert any("Your day" in m[1] and "مذاكرة" in m[2] for m in mine)
+            assert store.get("tasks", task["id"])["reminded"]
+            assert store.get("users", user["id"])["summary_sent"] == "2026-12-16"
+            before = len(sent)
+            studyflow.run_scheduled_jobs(now + timedelta(minutes=5))                    # ما يتكرر
+            assert [m for m in sent[before:] if m[0] == "fresh@example.com"] == []
+        post(anon, "/subjects/add", name="علوم", group="دراسة")
+        r = post(anon, f"/tasks/{task['id']}/edit", title="مذاكرة", subject="علوم", due_date="2026-12-16",
+                 due_time="08:00", duration="30", priority="high")
+        assert r.status_code == 302 and not store.get("tasks", task["id"])["reminded"]   # تعديل الوقت = تذكير جديد
+
+        # بدون إعدادات الإيميل: الإرسال يفشل بهدوء
+        with studyflow.app.test_request_context("/"):
+            saved = os.environ.pop("MAIL_USERNAME")
+            assert studyflow.send_verify_code({"id": 998, "username": "x", "lang": "ar"}, "x@example.com") == "failed"
+            os.environ["MAIL_USERNAME"] = saved
+            store.delete("codes", user_id=998)
+
+    # language(): يبدل لغة _() مؤقتًا ويرجعها
+    with studyflow.app.app_context():
+        with studyflow.language("en"):
+            assert i18n._("الإيميل") == "Email"
+        with studyflow.language("xx"):
+            assert i18n._("الإيميل") == "الإيميل"
+        assert i18n._("الإيميل") == "الإيميل"
+
+
 def test_brute_force_protection():
     store = studyflow.store()
     for a in store.all("attempts"):
         store.delete("attempts", id=a["id"])
     c = client_with_csrf()
-    post(c, "/register", username="victim", password="secret1", confirm="secret1")
+    signup(c, "victim")
     post(c, "/logout")
     alerts = []
     original = mailer.SEND
@@ -787,10 +961,11 @@ def test_brute_force_protection():
             assert post(c, "/login", username="victim", password=f"guess{i}").status_code == 200
         assert alerts == []                                                                # 4 محاولات: ما فيه تنبيه
         assert post(c, "/login", username="victim", password="guess-last").status_code == 429  # الخامسة: قفل
-        assert len(alerts) == 1 and "محاولات دخول كثيرة" in alerts[0]                      # تنبيه واحد للإيميل
+        assert len(alerts) == 2 and "محاولات دخول كثيرة" in alerts[1]                      # تنبيه للموقع
+        assert "محاولات دخول على حسابك" in alerts[0]                                        # وتنبيه لصاحب الحساب
         r = post(c, "/login", username="victim", password="secret1")                        # حتى الصحيحة مقفولة
         assert r.status_code == 429 and "انتظر" in r.get_data(as_text=True)
-        assert len(alerts) == 1                                                            # ما يتكرر التنبيه
+        assert len(alerts) == 2                                                            # ما يتكرر التنبيه
         assert any(e["action"] == "login_blocked" for e in store.all("logs"))
         # بعد 10 دقائق ينفتح (نحسب الوقت كأنه بعد 11 دقيقة)
         later = datetime.now(timezone.utc) + timedelta(minutes=studyflow.BLOCK_MINUTES + 1)
@@ -808,7 +983,7 @@ def test_brute_force_protection():
         for i in range(studyflow.MAX_ATTEMPTS - 1):
             assert post(admin, token_url, username="admin", password=f"x{i}").status_code == 401
         assert post(admin, token_url, username="admin", password="x-last").status_code == 401
-        assert len(alerts) == 2 and "لوحة المشرف" in alerts[1]
+        assert len(alerts) == 3 and "لوحة المشرف" in alerts[2]
         assert post(admin, token_url, username="admin", password="admin-pass-123").status_code == 429
     finally:
         mailer.SEND = original
@@ -824,7 +999,7 @@ if __name__ == "__main__":
     tests = [test_validators, test_cleaners, test_percent_and_sorting, test_days, test_helpers, test_assistant, test_passwords,
              test_new_helpers, test_i18n, test_mailer,
              test_admin_token, test_admin_login, test_csv_store, test_full_flow, test_new_features,
-             test_brute_force_protection]
+             test_brute_force_protection, test_email_features]
     for test in tests:
         test()
         print("✓", test.__name__)

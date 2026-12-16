@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ _('كلمة مرور جديدة') }}{% endblock %}
+
+{% block content %}
+<div class="auth auth-narrow">
+  <form class="auth-card js-validate-form" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <h1 class="auth-title">🔑 {{ _('كلمة مرور جديدة') }}</h1>
+    <div class="field">
+      <label for="password">{{ _('كلمة المرور الجديدة') }}</label>
+      <input id="password" name="password" type="password" required minlength="6" maxlength="128" autocomplete="new-password" autofocus>
+    </div>
+    <div class="field">
+      <label for="confirm">{{ _('تأكيد كلمة المرور') }}</label>
+      <input id="confirm" name="confirm" type="password" required minlength="6" maxlength="128" autocomplete="new-password">
+    </div>
+    <button class="btn btn-primary btn-block" type="submit">{{ _('حفظ كلمة المرور') }}</button>
+  </form>
+</div>
+{% endblock %}

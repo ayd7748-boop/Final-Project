@@ -18,6 +18,36 @@
 </dl>
 
 <div class="split split-even">
+  <form class="panel account-form js-validate-form" method="post" aria-labelledby="mail-h">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="email">
+    <h2 id="mail-h" class="panel-title">📧 {{ _('الإيميل') }}</h2>
+    <p class="muted">{{ _('إيميلك الحالي:') }} <b dir="ltr">{{ g.user.email }}</b> <span class="badge">✓ {{ _('مؤكّد') }}</span></p>
+    <div class="field">
+      <label for="new-email">{{ _('إيميل جديد') }}</label>
+      <input id="new-email" name="email" type="email" required maxlength="120" autocomplete="email" dir="ltr">
+    </div>
+    <div class="field">
+      <label for="mail-current">{{ _('كلمة المرور الحالية') }}</label>
+      <input id="mail-current" name="current" type="password" required autocomplete="current-password">
+    </div>
+    <button class="btn btn-primary" type="submit">{{ _('غيّر الإيميل') }}</button>
+  </form>
+
+  <form class="panel account-form" method="post" aria-labelledby="notify-h">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="notify">
+    <h2 id="notify-h" class="panel-title">🔔 {{ _('تنبيهات الإيميل') }}</h2>
+    <label class="check-row"><input type="checkbox" name="notify_reminders" value="1" {{ 'checked' if g.user.notify_reminders }}>
+      <span>{{ _('تذكير قبل المهمة بـ {n} دقيقة', n=remind_minutes) }}</span></label>
+    <label class="check-row"><input type="checkbox" name="notify_summary" value="1" {{ 'checked' if g.user.notify_summary }}>
+      <span>{{ _('ملخص الصبح الساعة 7 (مهام اليوم والمتأخرة)') }}</span></label>
+    <p class="muted small">{{ _('تنبيهات الحماية واسترجاع كلمة المرور توصلك دايمًا.') }}</p>
+    <button class="btn btn-primary" type="submit">{{ _('حفظ التنبيهات') }}</button>
+  </form>
+</div>
+
+<div class="split split-even">
   <form class="panel account-form js-validate-form" method="post" aria-labelledby="pw-h">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="action" value="password">

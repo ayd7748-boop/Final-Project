@@ -12,7 +12,7 @@ i18n.py — لغات StudyFlow (العربية والإنجليزية).
 """
 from datetime import timedelta
 
-from flask import g, has_request_context
+from flask import g, has_app_context
 
 from translations_en import EN
 
@@ -31,8 +31,8 @@ WEEKDAYS = {  # يبدأ من الاثنين مثل date.weekday()
 
 
 def current_lang():
-    """لغة الطلب الحالي، أو العربية خارج الطلبات (مثل الاختبارات)."""
-    if has_request_context():
+    """لغة الطلب الحالي (أو الإيميل اللي ينكتب الحين)، أو العربية إذا ما فيه."""
+    if has_app_context():
         return g.get("lang") or DEFAULT_LANG
     return DEFAULT_LANG
 

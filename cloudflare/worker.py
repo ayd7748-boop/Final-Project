@@ -8,6 +8,7 @@ Cloudflare يشغّل Python داخل المتصفح الخاص فيه (Pyodide)
 """
 import base64
 import os
+from datetime import datetime
 
 from flask import Response, abort, request
 from jinja2 import DictLoader
@@ -15,7 +16,7 @@ from workers import wsgi
 
 import cf_smtp
 import mailer
-from app import app
+from app import RIYADH, app, run_scheduled_jobs, use_cloudflare_env
 from cf_static import STATIC
 from cf_templates import TEMPLATES
 
@@ -44,14 +45,27 @@ mailer.SEND = cf_smtp.send
 MAIL_KEYS = ("MAIL_USERNAME", "MAIL_PASSWORD", "MAIL_TO")
 
 
-@app.before_request
-def load_cloudflare_secrets():
-    """ينسخ إعدادات الإيميل من أسرار Cloudflare (Settings → Variables and Secrets) إلى os.environ،
-    عشان mailer.py يقراها بنفس الطريقة اللي على الجهاز و Vercel."""
-    env = request.environ.get("workers.env")
+def copy_mail_settings(env):
+    """ينسخ إعدادات الإيميل من أسرار Cloudflare إلى os.environ عشان mailer.py يقراها."""
     for key in MAIL_KEYS:
         value = getattr(env, key, None) if env is not None else None
         if value:
             os.environ[key] = str(value)
 
-Default = wsgi.entrypoint(app)
+
+@app.before_request
+def load_cloudflare_secrets():
+    """قبل كل طلب: إعدادات الإيميل من Cloudflare (Settings → Variables and Secrets)."""
+    copy_mail_settings(request.environ.get("workers.env"))
+
+
+class Default(wsgi.entrypoint(app)):
+    """نفس خادم الموقع، وفوقه scheduled: Cloudflare يناديها كل 5 دقائق (triggers.crons في wrangler.jsonc)."""
+
+    async def scheduled(self, controller, env, ctx):
+        """التذكيرات قبل المهام وملخص الصبح بالإيميل."""
+        copy_mail_settings(env)
+        use_cloudflare_env(env)
+        with app.app_context():
+            sent = run_scheduled_jobs(datetime.now(RIYADH))
+        print(f"[cron] sent {sent} emails")

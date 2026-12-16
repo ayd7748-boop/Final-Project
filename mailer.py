@@ -109,6 +109,25 @@ def send_contact_email(message):
     return False
 
 
+def send_email(recipient, subject, lines):
+    """يرسل إيميل نصي لأي مستخدم من إيميل الموقع. يرجع True إذا انرسل. ما يرفع أخطاء أبد."""
+    settings = mail_settings()
+    if settings is None or not recipient:
+        return False
+    sender, password, _site = settings
+    email = EmailMessage()
+    email["Subject"] = f"StudyFlow · {subject}"
+    email["From"] = formataddr(("StudyFlow", sender))
+    email["To"] = recipient
+    email.set_content("\n".join(lines))
+    try:
+        SEND(sender, password, recipient, email)
+        return True
+    except Exception as error:
+        print(f"[mailer] ما انرسل الإيميل للمستخدم: {type(error).__name__}")
+        return False
+
+
 def send_alert_email(subject, lines):
     """يرسل تنبيه لإيميل الموقع. يرجع True إذا انرسل. ما يرفع أخطاء أبد (التنبيه ما يوقف الموقع)."""
     settings = mail_settings()
