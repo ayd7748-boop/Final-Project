@@ -7,11 +7,14 @@ Cloudflare يشغّل Python داخل المتصفح الخاص فيه (Pyodide)
 القاعدة (D1) يربطها storage.py تلقائيًا من أول طلب.
 """
 import base64
+import os
 
-from flask import Response, abort
+from flask import Response, abort, request
 from jinja2 import DictLoader
 from workers import wsgi
 
+import cf_smtp
+import mailer
 from app import app
 from cf_static import STATIC
 from cf_templates import TEMPLATES
@@ -35,5 +38,20 @@ def serve_static(filename):
 
 
 app.view_functions["static"] = serve_static          # بدل قراءة الملفات من القرص
+
+# الإيميل: نرسل عن طريق socket حق Cloudflare بدل smtplib
+mailer.SEND = cf_smtp.send
+MAIL_KEYS = ("MAIL_USERNAME", "MAIL_PASSWORD", "MAIL_TO")
+
+
+@app.before_request
+def load_cloudflare_secrets():
+    """ينسخ إعدادات الإيميل من أسرار Cloudflare (Settings → Variables and Secrets) إلى os.environ،
+    عشان mailer.py يقراها بنفس الطريقة اللي على الجهاز و Vercel."""
+    env = request.environ.get("workers.env")
+    for key in MAIL_KEYS:
+        value = getattr(env, key, None) if env is not None else None
+        if value:
+            os.environ[key] = str(value)
 
 Default = wsgi.entrypoint(app)

@@ -58,6 +58,20 @@ def build_contact_email(message, sender, recipient):
     return email
 
 
+def smtp_send(sender, password, recipient, email):
+    """يرسل email عن طريق Gmail بمكتبة smtplib (على الجهاز و Vercel).
+
+    على Cloudflare ما فيه smtplib شغّال، فملف cloudflare/worker.py يبدّل SEND بدالة ثانية بنفس الشكل.
+    """
+    context = ssl.create_default_context()
+    with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=TIMEOUT_SECONDS, context=context) as smtp:
+        smtp.login(sender, password)
+        smtp.send_message(email, from_addr=sender, to_addrs=[recipient])
+
+
+SEND = smtp_send   # طريقة الإرسال المستخدمة (تتبدل على Cloudflare)
+
+
 def send_contact_email(message):
     """يرسل الرسالة لإيميل الموقع. يرجع True إذا انرسلت، و False إذا ما انضبط الإيميل أو فشل الإرسال.
 
@@ -70,10 +84,7 @@ def send_contact_email(message):
     sender, password, recipient = settings
     try:
         email = build_contact_email(message, sender, recipient)
-        context = ssl.create_default_context()
-        with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=TIMEOUT_SECONDS, context=context) as smtp:
-            smtp.login(sender, password)
-            smtp.send_message(email)
+        SEND(sender, password, recipient, email)
         message["email_error"] = ""
         return True
     except smtplib.SMTPAuthenticationError as error:
@@ -82,7 +93,7 @@ def send_contact_email(message):
     except (smtplib.SMTPException, OSError) as error:
         message["email_error"] = "network" if isinstance(error, OSError) else "other"
         print(f"[mailer] ما انرسل الإيميل: {type(error).__name__}")
-    except Exception as error:  # مثل Cloudflare Workers: ما يسمح باتصال SMTP مباشر
+    except Exception as error:  # أي خطأ ثاني (مثل انقطاع الاتصال على Cloudflare)
         message["email_error"] = "other"
         print(f"[mailer] ما انرسل الإيميل: {type(error).__name__}")
     return False

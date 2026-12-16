@@ -387,7 +387,7 @@ def test_mailer():
             def __enter__(self): return self
             def __exit__(self, *args): return False
             def login(self, user, password): sent.append(("login", user, password))
-            def send_message(self, msg): sent.append(("send", msg["To"]))
+            def send_message(self, msg, **kwargs): sent.append(("send", msg["To"]))
 
         class BrokenSMTP(FakeSMTP):
             def login(self, user, password): raise smtplib.SMTPAuthenticationError(535, b"bad")
@@ -402,6 +402,19 @@ def test_mailer():
             assert message["email_error"] == "auth"
         finally:
             smtplib.SMTP_SSL = real
+        # طريقة إرسال بديلة (مثل Cloudflare): mailer.SEND تنبدل
+        calls = []
+        original = mailer.SEND
+        try:
+            mailer.SEND = lambda sender, password, to, email: calls.append((sender, to, email["Subject"]))
+            assert mailer.send_contact_email(message) is True and calls[0][:2] == ("site@gmail.com", "site@gmail.com")
+
+            def broken(*args):
+                raise RuntimeError("connection lost")
+            mailer.SEND = broken
+            assert mailer.send_contact_email(message) is False and message["email_error"] == "other"
+        finally:
+            mailer.SEND = original
     finally:
         for k, v in saved.items():
             os.environ.pop(k, None)

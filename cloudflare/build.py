@@ -30,6 +30,7 @@ def build():
     for name in PY_FILES:
         shutil.copy(os.path.join(ROOT, name), src)
     shutil.copy(os.path.join(HERE, "worker.py"), src)
+    shutil.copy(os.path.join(HERE, "cf_smtp.py"), src)
 
     templates = {}
     folder = os.path.join(ROOT, "templates")
