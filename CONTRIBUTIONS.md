@@ -67,3 +67,4 @@ python mock_app.py
 | `app.py` و`templates/groups.html` و`group.html` | مجموعات الدراسة: رمز دعوة، مهام مشتركة، ترتيب أسبوعي |
 | `static/js/sw.js` و`templates/offline.html` و`static/img/icon-*.png` | تثبيت الموقع كتطبيق على الجوال (PWA) وصفحة «بدون إنترنت» |
 | `templates/admin.html` | المشرف يوقف أو يرجّع أو يحذف حسابات المستخدمين |
+| `push.py` و`static/js/sw.js` و`templates/badges.html` و`schedule.html` | تنبيهات الجوال (Web Push)، تصدير المهام لتقويم الجوال، الشارات والسلسلة |
