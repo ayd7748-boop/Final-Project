@@ -60,7 +60,7 @@
             <a href="{{ url_for(endpoint) }}" {% if ep == endpoint %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
           {% endfor %}
         {% endif %}
-        {% if session.admin_ok %}
+        {% if is_admin %}
           <a href="{{ url_for('admin') }}" class="nav-admin{{ ' active' if ep == 'admin' }}" {% if ep == 'admin' %}aria-current="page"{% endif %}>{{ _('لوحة المشرف') }}</a>
         {% endif %}
       </nav>

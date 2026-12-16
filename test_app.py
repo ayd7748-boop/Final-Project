@@ -1062,6 +1062,23 @@ def test_more_features():
     post(admin, f"/admin/users/{member['id']}/delete", confirm="member1")
     assert store.get("users", member["id"]) is None and store.all("tasks", user_id=member["id"]) == []
 
+    # حساب مشرف عادي: يدخل من صفحة الدخول وتفتح له لوحة المشرف بدون الرابط السري
+    boss = client_with_csrf()
+    signup(boss, "boss1")
+    boss_user = store.all("users", username="boss1")[0]
+    assert boss.get("/admin").status_code == 404                              # قبل: مستخدم عادي
+    store.update("users", boss_user["id"], is_admin=True)
+    assert boss.get("/admin").status_code == 200 and "لوحة المشرف" in boss.get("/").get_data(as_text=True)
+    victim = store.all("users", username="leader1")[0]
+    post(boss, f"/admin/users/{victim['id']}/disable")
+    assert store.get("users", victim["id"])["disabled"]
+    post(boss, f"/admin/users/{victim['id']}/enable")
+    post(admin, f"/admin/users/{boss_user['id']}/disable")                    # المشرف ما ينوقف
+    post(admin, f"/admin/users/{boss_user['id']}/delete", confirm="boss1")
+    assert not store.get("users", boss_user["id"])["disabled"]
+    post(boss, "/logout")
+    assert boss.get("/admin").status_code == 404                              # بعد الخروج: ما فيه لوحة
+
     # التطبيق (PWA)
     c = client_with_csrf()
     manifest = c.get("/manifest.webmanifest")

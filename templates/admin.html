@@ -83,8 +83,9 @@
             <td dir="ltr" class="muted">{{ u.email or '—' }}{% if u.email and not u.email_verified %} ⏳{% endif %}</td>
             <td class="muted">{{ u.joined }}</td>
             <td>{{ u.tasks }}</td>
-            <td>{% if u.disabled %}<span class="badge badge-warn">{{ _('موقوف') }}</span>{% else %}<span class="badge">{{ _('نشط') }}</span>{% endif %}</td>
+            <td>{% if u.is_admin %}<span class="badge badge-user">{{ _('مشرف') }}</span>{% elif u.disabled %}<span class="badge badge-warn">{{ _('موقوف') }}</span>{% else %}<span class="badge">{{ _('نشط') }}</span>{% endif %}</td>
             <td class="admin-actions">
+              {% if not u.is_admin %}
               <form method="post" action="{{ url_for('admin_user_action', user_id=u.id, action='enable' if u.disabled else 'disable') }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button class="btn btn-ghost btn-sm" type="submit">{{ _('رجّع الحساب') if u.disabled else _('أوقف') }}</button>
@@ -97,6 +98,7 @@
                   <button class="btn btn-danger btn-sm" type="submit">{{ _('احذف نهائيًا') }}</button>
                 </form>
               </details>
+              {% endif %}
             </td>
           </tr>
         {% endfor %}

@@ -794,4 +794,6 @@ EN = {
     'بومة الليل': 'Night owl',
     'أنجزت مهمة بين 12 و 4 الفجر': 'Finished a task between midnight and 4 AM',
     'روح الفريق': 'Team spirit',
+    'ما تقدر توقف أو تحذف حساب مشرف.': "You can't disable or delete an admin account.",
+    'مشرف': 'Admin',
 }

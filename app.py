@@ -200,7 +200,7 @@ def inject_language():
     theme = request.cookies.get("theme") if has_request_context() else None
     return {"lang": lang, "dir": LANGS[lang]["dir"], "other_lang": "en" if lang == "ar" else "ar",
             "js_strings": {text: _(text) for text in JS_STRINGS}, "theme": theme if theme in THEMES else "",
-            "push_key": push.site_public_key()}
+            "push_key": push.site_public_key(), "is_admin": is_admin() if has_request_context() else False}
 
 
 def clock_label(hhmm):
@@ -2188,6 +2188,11 @@ def admin_login_ok(username, password):
     return check_password(ADMIN_PASSWORD_HASH, password)
 
 
+def is_admin():
+    """هل اللي فاتح الصفحة مشرف؟ (دخل من الرابط السري، أو حسابه نفسه حساب مشرف)."""
+    return bool(session.get("admin_ok") or (g.get("user") and g.user["is_admin"]))
+
+
 def admin_gate(token=None):
     """يقرر من يدخل صفحة المشرف.
 
@@ -2195,10 +2200,10 @@ def admin_gate(token=None):
     - الرابط صحيح لكن ما سجّل دخول المشرف: نعرض نموذج دخول المشرف.
     - سجّل دخول المشرف: يرجع None وتفتح الصفحة.
     """
+    if is_admin():
+        return None
     if token is not None and not admin_token_ok(token):
         abort(404)
-    if session.get("admin_ok"):
-        return None
     if token is None:
         abort(404)
     return render_template("admin_login.html", token=token, username="")
@@ -2340,11 +2345,14 @@ def admin_logs_csv(token=None):
 @app.post("/admin/users/<int:user_id>/<action>")
 def admin_user_action(user_id, action):
     """المشرف يوقف حساب أو يرجّعه أو يحذفه. بدون دخول المشرف: 404."""
-    if not session.get("admin_ok"):
+    if not is_admin():
         abort(404)
     user = store().get("users", user_id)
     if user is None or action not in ("disable", "enable", "delete"):
         abort(404)
+    if user["is_admin"]:                                   # حساب المشرف ما ينوقف ولا ينحذف من هنا
+        flash(_("ما تقدر توقف أو تحذف حساب مشرف."), "error")
+        return redirect(url_for("admin") + "#users-all")
     if action == "delete":
         if request.form.get("confirm", "").strip() != user["username"]:
             flash(_("اكتب اسم المستخدم بالضبط عشان تأكد الحذف."), "error")
