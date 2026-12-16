@@ -1200,3 +1200,20 @@ input, select, textarea { background: var(--surface); color: var(--ink); }
 .cal-copy { display: flex; gap: 8px; }
 .cal-copy input { flex: 1; min-width: 0; font-size: .85rem; }
 .push-panel { margin-top: 16px; }
+
+/* ---------- إدارة المستخدمين ---------- */
+.admin-users-link { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.created-panel { border-color: var(--flow); }
+.warn-text { color: var(--danger); font-weight: 500; }
+.errors-panel { border-color: var(--danger); }
+.errors-panel ul { margin: 0; padding-inline-start: 1.2em; color: var(--danger); }
+.admin-menu { position: relative; }
+.admin-menu summary { list-style: none; }
+.admin-menu summary::-webkit-details-marker { display: none; }
+.admin-menu-body { display: grid; gap: 6px; width: 230px; margin-top: 6px; padding: 10px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
+.section-head .inline-form { flex-wrap: nowrap; align-items: center; }
+.section-head .inline-form input { min-width: 0; }
+.admin-menu-body form { display: block; }
+.admin-delete-form { display: flex !important; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
+.admin-delete-form input { min-height: 36px; flex: 1; min-width: 0; }
+#bulk-lines { width: 100%; font-family: ui-monospace, monospace; }

@@ -106,6 +106,11 @@ ACTIONS = {
     "admin_disable_user": ("المشرف أوقف حساب", "warn"),
     "admin_enable_user": ("المشرف رجّع حساب", "user"),
     "admin_delete_user": ("المشرف حذف حساب", "delete"),
+    "admin_create_user": ("المشرف أنشأ حساب", "add"),
+    "admin_reset_user": ("المشرف عطى كلمة مرور مؤقتة", "warn"),
+    "admin_verify_user": ("المشرف أكّد إيميل حساب", "user"),
+    "admin_make_admin_user": ("المشرف عطى صلاحية مشرف", "warn"),
+    "admin_remove_admin_user": ("المشرف سحب صلاحية مشرف", "warn"),
 }
 
 # نفس الأحداث بصيغة المتكلم لصفحة "السجل" الخاصة بالمستخدم
@@ -515,6 +520,9 @@ def login_required(view):
             return redirect(url_for("login", next=request.path))
         if not g.user["email_verified"]:
             return redirect(url_for("verify_email"))      # لازم يأكد إيميله قبل ما يستخدم الموقع
+        if g.user["must_change"] and request.endpoint != "account":
+            flash(_("كلمة مرورك مؤقتة من المشرف. غيّرها عشان تكمل."), "error")
+            return redirect(url_for("account"))
         return view(*args, **kwargs)
     return wrapper
 
@@ -1310,7 +1318,7 @@ def account():
         if error:
             flash(error, "error")
             return render_template("account.html", **account_stats()), 400
-        store().update("users", g.user["id"], password_hash=hash_password(new))
+        store().update("users", g.user["id"], password_hash=hash_password(new), must_change=False)
         log_event("change_password")
         email_user(g.user, _("تغيّرت كلمة المرور"), [
             _("أهلًا {name}!", name=g.user["username"]),
@@ -2342,31 +2350,126 @@ def admin_logs_csv(token=None):
                     headers={"Content-Disposition": "attachment; filename=studyflow-logs.csv"})
 
 
+def temp_password():
+    """كلمة مرور مؤقتة سهلة القراءة مثل «K7MP-3QXA» (بدون حروف تتلخبط مثل O و 0)."""
+    raw = "".join(secrets.choice(CODE_CHARS) for _i in range(8))
+    return f"{raw[:4]}-{raw[4:]}"
+
+
+def admin_create_user(username, email="", make_admin=False):
+    """ينشئ حساب من لوحة المشرف بكلمة مرور مؤقتة. يرجع (الحساب، كلمة المرور) أو (None، رسالة الخطأ).
+
+    الإيميل اختياري: لو انكتب يعتبر مؤكّد، ولو ما انكتب المستخدم يضيفه أول ما يدخل.
+    """
+    username, email = username.strip(), email.strip().lower()
+    error = validate_username(username)
+    if not error and any(u["username"].lower() == username.lower() for u in store().all("users")):
+        error = _("اسم المستخدم مأخوذ. جرّب اسمًا آخر.")
+    if not error and email:
+        error = validate_email(email) or (_("هذا الإيميل مسجّل بحساب ثاني.") if email_taken(email) else None)
+    if error:
+        return None, error
+    password = temp_password()
+    user = store().add("users", {
+        "username": username, "password_hash": hash_password(password), "created_at": now_iso(),
+        "email": email, "email_verified": bool(email), "lang": g.lang, "is_admin": make_admin, "must_change": True,
+        "notify_reminders": True, "notify_summary": True, "notify_weekly": True,
+    })
+    log_event("admin_create_user", username, user=admin_actor())
+    return user, password
+
+
+def admin_actor():
+    """مين المشرف اللي سوّى الإجراء (للسجل): حسابه لو داخل بحساب، أو «المشرف» لو دخل من الرابط السري."""
+    return g.user if g.get("user") else {"id": 0, "username": ""}
+
+
+@app.route("/admin/users", methods=["GET", "POST"])
+def admin_users():
+    """إدارة المستخدمين: إنشاء حساب أو عدة حسابات، والبحث، وكل الإجراءات على كل حساب."""
+    if not is_admin():
+        abort(404)
+    created, errors = [], []
+    if request.method == "POST":
+        if request.form.get("action") == "bulk":
+            lines = [line.strip() for line in request.form.get("lines", "").splitlines() if line.strip()]
+            if len(lines) > 50:
+                errors.append(_("أقصى شي 50 حساب في المرة."))
+                lines = []
+            for line in lines:
+                name, _sep, email = line.replace("،", ",").partition(",")
+                user, result = admin_create_user(name, email)
+                if user:
+                    created.append({"username": user["username"], "password": result, "email": user["email"]})
+                else:
+                    errors.append(f"{name.strip() or '—'}: {result}")
+        else:
+            user, result = admin_create_user(request.form.get("username", ""), request.form.get("email", ""),
+                                             bool(request.form.get("is_admin")))
+            if user:
+                created.append({"username": user["username"], "password": result, "email": user["email"]})
+            else:
+                errors.append(result)
+    query = request.args.get("q", "").strip().lower()
+    today = local_today()
+    task_counts = Counter(t["user_id"] for t in store().all("tasks"))
+    rows = []
+    for u in reversed(store().all("users")):
+        if query and query not in u["username"].lower() and query not in u["email"].lower():
+            continue
+        joined = to_local(u["created_at"])
+        rows.append({**u, "tasks": task_counts.get(u["id"], 0), "joined": day_label(joined.date(), today) if joined else "",
+                     "me": bool(g.get("user")) and g.user["id"] == u["id"]})
+    response = render_template("admin_users.html", rows=rows, created=created, errors=errors, query=query,
+                               total=len(store().all("users")))
+    return response, (400 if errors and not created else 200)
+
+
 @app.post("/admin/users/<int:user_id>/<action>")
 def admin_user_action(user_id, action):
-    """المشرف يوقف حساب أو يرجّعه أو يحذفه. بدون دخول المشرف: 404."""
+    """إجراء المشرف على حساب: إيقاف، إرجاع، حذف، كلمة مرور مؤقتة، تأكيد الإيميل، إعطاء أو سحب صلاحية المشرف."""
     if not is_admin():
         abort(404)
     user = store().get("users", user_id)
-    if user is None or action not in ("disable", "enable", "delete"):
+    actions = ("disable", "enable", "delete", "reset", "verify", "make_admin", "remove_admin")
+    if user is None or action not in actions:
         abort(404)
-    if user["is_admin"]:                                   # حساب المشرف ما ينوقف ولا ينحذف من هنا
-        flash(_("ما تقدر توقف أو تحذف حساب مشرف."), "error")
-        return redirect(url_for("admin") + "#users-all")
+    back = redirect(request.form.get("next") if (request.form.get("next") or "").startswith("/admin") else url_for("admin_users"))
+    me = g.get("user") and g.user["id"] == user_id
+    if me and action in ("disable", "delete", "remove_admin"):
+        flash(_("ما تقدر تسوي هذا على حسابك أنت."), "error")
+        return back
+    if user["is_admin"] and action in ("disable", "delete"):      # لازم تسحب الصلاحية أول
+        flash(_("هذا حساب مشرف. اسحب منه صلاحية المشرف أول."), "error")
+        return back
+    name = user["username"]
     if action == "delete":
-        if request.form.get("confirm", "").strip() != user["username"]:
+        if request.form.get("confirm", "").strip() != name:
             flash(_("اكتب اسم المستخدم بالضبط عشان تأكد الحذف."), "error")
-            return redirect(url_for("admin") + "#users-all")
+            return back
         delete_user_data(user_id)
-        log_event("admin_delete_user", user["username"], user={"id": 0, "username": ""})
-        flash(_("انحذف حساب {name}.", name=user["username"]), "success")
-    else:
+        flash(_("انحذف حساب {name}.", name=name), "success")
+    elif action in ("disable", "enable"):
         store().update("users", user_id, disabled=action == "disable")
-        log_event("admin_disable_user" if action == "disable" else "admin_enable_user", user["username"],
-                  user={"id": 0, "username": ""})
-        flash(_("انوقف حساب {name}.", name=user["username"]) if action == "disable"
-              else _("رجع حساب {name} يشتغل.", name=user["username"]), "success")
-    return redirect(url_for("admin") + "#users-all")
+        flash(_("انوقف حساب {name}.", name=name) if action == "disable" else _("رجع حساب {name} يشتغل.", name=name), "success")
+    elif action == "reset":
+        password = temp_password()
+        store().update("users", user_id, password_hash=hash_password(password), must_change=True)
+        clear_failures([f"user:{name.lower()}"])
+        flash(_("كلمة المرور المؤقتة لـ {name}: {password} (انسخها الحين، ما تنعرض مرة ثانية)", name=name, password=password), "success")
+    elif action == "verify":
+        if not user["email"]:
+            flash(_("هالحساب ما فيه إيميل."), "error")
+            return back
+        store().update("users", user_id, email_verified=True)
+        flash(_("تأكد إيميل {name}.", name=name), "success")
+    else:
+        store().update("users", user_id, is_admin=action == "make_admin")
+        flash(_("صار {name} مشرف.", name=name) if action == "make_admin" else _("انسحبت صلاحية المشرف من {name}.", name=name), "success")
+    log_event(f"admin_{action}_user" if action not in ("disable", "enable", "delete") else
+              {"disable": "admin_disable_user", "enable": "admin_enable_user", "delete": "admin_delete_user"}[action],
+              name, user=admin_actor())
+    return back
 
 
 @app.after_request

@@ -1048,7 +1048,8 @@ def test_more_features():
     assert post(admin, f"/admin/users/{member['id']}/disable").status_code == 404   # بدون دخول المشرف
     with admin.session_transaction() as sess:
         sess["admin_ok"] = True
-    assert "كل المستخدمين" in admin.get("/admin").get_data(as_text=True)
+    assert "إدارة المستخدمين" in admin.get("/admin").get_data(as_text=True)
+    assert "كل المستخدمين" in admin.get("/admin/users").get_data(as_text=True)
     post(admin, f"/admin/users/{member['id']}/disable")
     assert store.get("users", member["id"])["disabled"]
     assert b.get("/tasks").status_code == 302                                 # انطرد من الجلسة
@@ -1075,7 +1076,50 @@ def test_more_features():
     post(boss, f"/admin/users/{victim['id']}/enable")
     post(admin, f"/admin/users/{boss_user['id']}/disable")                    # المشرف ما ينوقف
     post(admin, f"/admin/users/{boss_user['id']}/delete", confirm="boss1")
-    assert not store.get("users", boss_user["id"])["disabled"]
+    assert not store.get("users", boss_user["id"])["disabled"] and store.get("users", boss_user["id"])
+
+    # إدارة المستخدمين
+    assert boss.get("/admin/users").status_code == 200
+    assert client_with_csrf().get("/admin/users").status_code == 404           # مو مشرف
+    r = post(boss, "/admin/users", action="one", username="made1", email="Made1@Example.com", is_admin="")
+    page = r.get_data(as_text=True)
+    temp = re.search(r'<code dir="ltr">([A-Z0-9]{4}-[A-Z0-9]{4})</code>', page).group(1)
+    made = store.all("users", username="made1")[0]
+    assert made["email"] == "made1@example.com" and made["email_verified"] and made["must_change"] and not made["is_admin"]
+    assert post(boss, "/admin/users", action="one", username="made1").status_code == 400   # مكرر
+    assert post(boss, "/admin/users", action="one", username="x").status_code == 400       # قصير
+    # يدخل بالكلمة المؤقتة ولازم يغيرها قبل أي صفحة
+    newcomer = client_with_csrf()
+    assert post(newcomer, "/login", username="made1", password=temp).status_code == 302
+    r = newcomer.get("/tasks")
+    assert r.headers["Location"].endswith("/account")
+    post(newcomer, "/account", action="password", current=temp, password="mine123", confirm="mine123")
+    assert not store.get("users", made["id"])["must_change"] and newcomer.get("/tasks").status_code == 200
+    # كثير مرة وحدة: الصحيح ينشأ والغلط يطلع سببه
+    r = post(boss, "/admin/users", action="bulk", lines="bulk_a\nbulk_b,b@example.com\nx\nmade1\n\n")
+    page = r.get_data(as_text=True)
+    assert r.status_code == 200 and page.count('<code dir="ltr">') == 2 and "مأخوذ" in page
+    nomail = store.all("users", username="bulk_a")[0]
+    assert nomail["email"] == "" and not nomail["email_verified"]                # يضيف إيميله أول ما يدخل
+    assert post(boss, "/admin/users", action="bulk", lines="\n".join(f"u{i:03d}" for i in range(51))).status_code == 400
+    assert "bulk_b" in boss.get("/admin/users?q=BULK").get_data(as_text=True)
+    assert "made1" not in boss.get("/admin/users?q=bulk").get_data(as_text=True)
+    # كلمة مرور مؤقتة + تأكيد إيميل + صلاحية مشرف
+    r = post(boss, f"/admin/users/{made['id']}/reset", next="/admin/users")
+    assert r.headers["Location"].endswith("/admin/users") and store.get("users", made["id"])["must_change"]
+    post(boss, f"/admin/users/{nomail['id']}/verify")                          # بدون إيميل: ما يصير
+    assert not store.get("users", nomail["id"])["email_verified"]
+    post(boss, f"/admin/users/{made['id']}/make_admin")
+    assert store.get("users", made["id"])["is_admin"]
+    post(boss, f"/admin/users/{made['id']}/delete", confirm="made1")            # مشرف: لازم تسحب الصلاحية أول
+    assert store.get("users", made["id"]) is not None
+    post(boss, f"/admin/users/{made['id']}/remove_admin")
+    post(boss, f"/admin/users/{made['id']}/delete", confirm="made1")
+    assert store.get("users", made["id"]) is None
+    post(boss, f"/admin/users/{boss_user['id']}/remove_admin")                 # ما يشيل الصلاحية من نفسه
+    assert store.get("users", boss_user["id"])["is_admin"]
+    assert post(boss, f"/admin/users/{nomail['id']}/hack").status_code == 404
+    assert post(boss, f"/admin/users/{nomail['id']}/reset", next="https://evil.com").headers["Location"].endswith("/admin/users")
     post(boss, "/logout")
     assert boss.get("/admin").status_code == 404                              # بعد الخروج: ما فيه لوحة
 

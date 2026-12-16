@@ -25,6 +25,7 @@ TABLES = {
         "cal_token": str,                                          # رابط التقويم السري
         "badges_seen": str,                                        # الشارات اللي انعرضت له (مفصولة بفاصلة)
         "is_admin": bool,                                          # حساب مشرف: يفتح لوحة المشرف بدون الرابط السري
+        "must_change": bool,                                       # كلمة مرور مؤقتة من المشرف: لازم يغيرها
     },
     "subjects": {"id": int, "user_id": int, "name": str, "color": str, "group": str, "created_at": str},
     "tasks": {

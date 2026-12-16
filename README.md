@@ -1,5 +1,7 @@
 # StudyFlow
 
+[![Tests](https://github.com/ayd7748-boop/Final-Project/actions/workflows/tests.yml/badge.svg)](https://github.com/ayd7748-boop/Final-Project/actions/workflows/tests.yml)
+
 تطبيق ويب بـ Python (Flask) لتنظيم المهام: تصنيفات ومجموعات، مهام بوقت ومدة، جدول أسبوعي، مؤقت تركيز (بومودورو)، مساعد ذكي يقترح ويرتب يومك، سجل للنشاط والإنجاز، وحسابات للمستخدمين. الموقع بالعربي والإنجليزي، وصفحة التعريف للزوار فيها مشهد ثلاثي الأبعاد يتحرك مع التمرير.
 
 **الفريق:** StudyFlow Team. رواف عسيري (قائد المشروع وPython)، محمد الشهراني (الواجهة)، عائض القحطاني (Backend والبيانات).

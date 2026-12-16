@@ -1,0 +1,132 @@
+{% extends 'base.html' %}
+
+{% block meta %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block title %}{{ _('إدارة المستخدمين') }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <p class="muted"><a class="link" href="{{ url_for('admin') }}">← {{ _('لوحة المشرف') }}</a></p>
+    <h1>{{ _('إدارة المستخدمين') }} <span class="muted">({{ total }})</span></h1>
+  </div>
+</header>
+
+{% if created %}
+<section class="panel created-panel" aria-labelledby="created-h">
+  <h2 id="created-h" class="panel-title">✅ {{ _('انشأنا {n} حساب', n=created|length) }}</h2>
+  <p class="warn-text">⚠️ {{ _('انسخ كلمات المرور الحين وأعطها لأصحابها. ما تنعرض مرة ثانية، وكل واحد بيطلب منه يغيرها أول ما يدخل.') }}</p>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>{{ _('المستخدم') }}</th><th>{{ _('كلمة المرور المؤقتة') }}</th><th>{{ _('الإيميل') }}</th></tr></thead>
+      <tbody>
+        {% for c in created %}
+          <tr><td>{{ c.username }}</td><td><code dir="ltr">{{ c.password }}</code></td><td dir="ltr" class="muted">{{ c.email or '—' }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <textarea id="created-text" class="visually-hidden" readonly aria-hidden="true" tabindex="-1">{% for c in created %}{{ c.username }}	{{ c.password }}
+{% endfor %}</textarea>
+  <button class="btn btn-ghost" type="button" data-copy="#created-text">{{ _('نسخ الكل') }}</button>
+</section>
+{% endif %}
+
+{% if errors %}
+<section class="panel errors-panel" role="alert">
+  <h2 class="panel-title">{{ _('ما انشأنا هذي') }}</h2>
+  <ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+<div class="split split-even">
+  <form class="panel account-form js-validate-form" method="post" aria-labelledby="one-h">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="one">
+    <h2 id="one-h" class="panel-title">➕ {{ _('حساب جديد') }}</h2>
+    <div class="field">
+      <label for="new-username">{{ _('اسم المستخدم') }}</label>
+      <input id="new-username" name="username" type="text" maxlength="20" required autocomplete="off" autocapitalize="off" spellcheck="false">
+    </div>
+    <div class="field">
+      <label for="new-email">{{ _('الإيميل (اختياري)') }}</label>
+      <input id="new-email" name="email" type="email" maxlength="120" autocomplete="off" dir="ltr">
+      <small class="hint">{{ _('لو تركته فاضي، المستخدم يضيف إيميله أول ما يدخل.') }}</small>
+    </div>
+    <label class="check-row"><input type="checkbox" name="is_admin" value="1"> <span>{{ _('حساب مشرف') }}</span></label>
+    <button class="btn btn-primary" type="submit">{{ _('أنشئ الحساب') }}</button>
+  </form>
+
+  <form class="panel account-form" method="post" aria-labelledby="bulk-h">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="bulk">
+    <h2 id="bulk-h" class="panel-title">👥 {{ _('حسابات كثيرة مرة وحدة') }}</h2>
+    <div class="field">
+      <label for="bulk-lines">{{ _('كل سطر: اسم المستخدم، أو اسم المستخدم,الإيميل (أقصى 50)') }}</label>
+      <textarea id="bulk-lines" name="lines" rows="6" dir="ltr" required placeholder="student_01&#10;student_02,s2@example.com"></textarea>
+    </div>
+    <button class="btn btn-primary" type="submit">{{ _('أنشئ الحسابات') }}</button>
+  </form>
+</div>
+
+<section class="panel" aria-labelledby="list-h">
+  <div class="section-head">
+    <h2 id="list-h" class="panel-title">{{ _('كل المستخدمين') }}</h2>
+    <form class="inline-form" method="get">
+      <input name="q" type="search" value="{{ query }}" placeholder="{{ _('ابحث بالاسم أو الإيميل') }}" aria-label="{{ _('ابحث بالاسم أو الإيميل') }}">
+      <button class="btn btn-ghost btn-sm" type="submit">{{ _('بحث') }}</button>
+    </form>
+  </div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>{{ _('المستخدم') }}</th><th>{{ _('الإيميل') }}</th><th>{{ _('انضم') }}</th><th>{{ _('المهام') }}</th><th>{{ _('الحالة') }}</th><th>{{ _('إجراء') }}</th></tr></thead>
+      <tbody>
+        {% for u in rows %}
+          {% set act = url_for('admin_users') %}
+          <tr>
+            <td><a class="link" href="{{ url_for('admin', user=u.username) }}">{{ u.username }}</a>{% if u.me %} <small class="muted">({{ _('أنت') }})</small>{% endif %}</td>
+            <td dir="ltr" class="muted">{{ u.email or '—' }}{% if u.email and not u.email_verified %} ⏳{% endif %}</td>
+            <td class="muted">{{ u.joined }}</td>
+            <td>{{ u.tasks }}</td>
+            <td>
+              {% if u.is_admin %}<span class="badge badge-user">{{ _('مشرف') }}</span>{% endif %}
+              {% if u.disabled %}<span class="badge badge-warn">{{ _('موقوف') }}</span>{% elif not u.is_admin %}<span class="badge">{{ _('نشط') }}</span>{% endif %}
+              {% if u.must_change %}<span class="badge badge-edit">{{ _('كلمة مؤقتة') }}</span>{% endif %}
+            </td>
+            <td>
+              <details class="admin-menu">
+                <summary class="btn btn-ghost btn-sm">{{ _('إجراءات') }} ▾</summary>
+                <div class="admin-menu-body">
+                  {% macro action_btn(name, label, cls='btn-ghost') %}
+                    <form method="post" action="{{ url_for('admin_user_action', user_id=u.id, action=name) }}">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">
+                      <button class="btn {{ cls }} btn-sm btn-block" type="submit">{{ label }}</button>
+                    </form>
+                  {% endmacro %}
+                  {{ action_btn('reset', '🔑 ' ~ _('كلمة مرور مؤقتة')) }}
+                  {% if u.email and not u.email_verified %}{{ action_btn('verify', '✓ ' ~ _('أكّد الإيميل')) }}{% endif %}
+                  {% if not u.me %}
+                    {% if u.is_admin %}{{ action_btn('remove_admin', '⬇️ ' ~ _('اسحب صلاحية المشرف')) }}
+                    {% else %}
+                      {{ action_btn('make_admin', '⭐ ' ~ _('اجعله مشرف')) }}
+                      {{ action_btn('enable' if u.disabled else 'disable', ('▶️ ' ~ _('رجّع الحساب')) if u.disabled else ('⏸️ ' ~ _('أوقف'))) }}
+                      <form method="post" action="{{ url_for('admin_user_action', user_id=u.id, action='delete') }}" class="admin-delete-form">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">
+                        <input name="confirm" type="text" required autocomplete="off" placeholder="{{ u.username }}" aria-label="{{ _('اكتب اسم المستخدم للتأكيد') }}">
+                        <button class="btn btn-danger btn-sm" type="submit">🗑️ {{ _('حذف') }}</button>
+                      </form>
+                    {% endif %}
+                  {% endif %}
+                </div>
+              </details>
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="6" class="muted">{{ _('ما فيه نتائج.') }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
