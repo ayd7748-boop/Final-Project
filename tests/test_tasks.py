@@ -75,7 +75,7 @@ def test_save_and_load_tasks():
         "priority": "high",
         "completed": False
     }]
-    save_tasks(tasks, "test_tasks.csv")
+    assert save_tasks(tasks, "test_tasks.csv") is True
     result = load_tasks("test_tasks.csv")
     assert result == tasks
 
@@ -93,6 +93,22 @@ def test_save_bad_input():
         assert True
 
 
+def test_save_empty_tasks():
+    assert save_tasks([], "empty_test.csv") is True
+    assert load_tasks("empty_test.csv") == []
+
+
+def test_load_bad_file():
+    with open("invalid_tasks.csv", "w") as file:
+        file.write("wrong,columns\n1,2\n")
+
+    try:
+        load_tasks("invalid_tasks.csv")
+        assert False
+    except KeyError:
+        assert True
+
+
 if __name__ == "__main__":
     test_create_task()
     test_create_task_boundary()
@@ -106,5 +122,7 @@ if __name__ == "__main__":
     test_save_and_load_tasks()
     test_load_missing_file()
     test_save_bad_input()
+    test_save_empty_tasks()
+    test_load_bad_file()
 
-    print("All 12 tests passed successfully!")
+    print("All 14 tests passed successfully!")

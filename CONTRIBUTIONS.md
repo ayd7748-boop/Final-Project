@@ -35,7 +35,13 @@ python mock_app.py
 - غيّرت لون الموقع من الأزرق إلى الأخضر في style.css
 
 ## رواف — Project Leader & Python Developer
-(يكتب رواف مساهمته هنا)
+
+- Developed the Python task management core in `core/tasks.py`.
+- Implemented CSV data storage and retrieval in `core/storage.py`.
+- Built an interactive command-line interface in `core/cli.py`.
+- Added 14 tests covering normal, boundary, and invalid input cases.
+- Fixed Python 3.9 password hashing compatibility in `app.py`.
+- Tested the CLI workflow, including saving and loading tasks.
 
 ## عايض — Backend & Data Developer
 (يكتب عايض مساهمته هنا)
