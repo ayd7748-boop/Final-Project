@@ -174,6 +174,15 @@ function bumpDashboard(delta) {
   hero.parentElement.setAttribute('aria-valuenow', String(percent));
 }
 
+/* رسالة صغيرة تطلع فوق الصفحة وتختفي (للشارات والتنبيهات) */
+function showToast(text, ms = 8000) {
+  const box = $('.flashes') || Object.assign(document.createElement('div'), { className: 'flashes' });
+  if (!box.isConnected) ($('.content') || document.body).prepend(box);
+  const p = Object.assign(document.createElement('p'), { className: 'flash flash-success reminder-toast', textContent: text });
+  box.append(p);
+  setTimeout(() => { p.classList.add('hide'); setTimeout(() => p.remove(), 300); }, ms);
+}
+
 async function toggleTask(form) {
   const task = form.closest('.task');
   try {
@@ -188,7 +197,8 @@ async function toggleTask(form) {
     if (!response.ok) throw new Error('bad status');
     const data = await response.json();
     setDone(task, Boolean(data.done));
-    if (data.repeated) setTimeout(() => location.reload(), 600); // مهمة متكررة: انضافت المرة الجاية
+    (data.badges || []).forEach((name) => showToast(t('🏅 شارة جديدة: {name}').replace('{name}', name)));
+    if (data.repeated) setTimeout(() => location.reload(), 1500); // مهمة متكررة: انضافت المرة الجاية
   } catch (err) {
     form.submit(); // احتياط: لو فشل الطلب نرسل النموذج بالطريقة العادية
   }
@@ -514,18 +524,14 @@ function initReminders() {
   if (button && 'Notification' in window && Notification.permission === 'default') {
     button.hidden = false;
     button.addEventListener('click', async () => {
-      try { await Notification.requestPermission(); } catch (err) { /* المتصفح رفض */ }
+      await enablePush();
       button.hidden = true;
     });
   }
+  // سمح بالتنبيهات قبل: نتأكد إن الجهاز مشترك (بدون ما نسأله مرة ثانية)
+  if ('Notification' in window && Notification.permission === 'granted') enablePush({ quiet: true });
 
-  function toast(text) {
-    const box = $('.flashes') || Object.assign(document.createElement('div'), { className: 'flashes' });
-    if (!box.isConnected) ($('.content') || document.body).prepend(box);
-    const p = Object.assign(document.createElement('p'), { className: 'flash flash-success reminder-toast', textContent: text });
-    box.append(p);
-    setTimeout(() => { p.classList.add('hide'); setTimeout(() => p.remove(), 300); }, 12000);
-  }
+  const toast = (text) => showToast(text, 12000);
 
   async function check() {
     try {
@@ -547,6 +553,63 @@ function initReminders() {
 
   check();
   setInterval(check, 60 * 1000);
+}
+
+/* ---------- تنبيهات على الجوال (Web Push) ---------- */
+function base64ToBytes(text) {
+  const raw = atob((text + '='.repeat((4 - (text.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, (ch) => ch.charCodeAt(0));
+}
+
+const csrfHeader = () => ({ 'X-CSRF-Token': ($('meta[name="csrf-token"]') || {}).content || '',
+                            'X-Requested-With': 'fetch', 'Content-Type': 'application/json' });
+
+/* يطلب الإذن، ويشترك في الـ push، ويرسل الاشتراك للموقع. يرجع true إذا تم. */
+async function enablePush({ quiet = false } = {}) {
+  const key = window.SF_PUSH_KEY;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const installed = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (!key || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+    if (!quiet) showToast(ios && !installed ? t('على الآيفون: ثبّت التطبيق أول (مشاركة ← إضافة إلى الشاشة الرئيسية)، وبعدين فعّل التنبيهات منه.')
+                                            : t('ما قدرنا نفعّل التنبيهات. تأكد إنك سمحت لها من إعدادات المتصفح.'));
+    return false;
+  }
+  try {
+    if (Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') throw new Error('denied');
+    const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    await navigator.serviceWorker.ready;
+    let sub = await registration.pushManager.getSubscription();
+    if (!sub) sub = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64ToBytes(key) });
+    const response = await fetch('/push/subscribe', { method: 'POST', headers: csrfHeader(), body: JSON.stringify({ endpoint: sub.endpoint }) });
+    if (!response.ok) throw new Error('server');
+    if (!quiet) showToast(t('🔔 فعّلنا التنبيهات على هالجهاز.'));
+    return true;
+  } catch (err) {
+    if (!quiet) showToast(t('ما قدرنا نفعّل التنبيهات. تأكد إنك سمحت لها من إعدادات المتصفح.'));
+    return false;
+  }
+}
+
+function initPushPanel() {
+  const enable = $('#push-enable');
+  const test = $('#push-test');
+  const status = $('#push-status');
+  if (!enable) return;
+  const refresh = async () => {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration('/');
+      const sub = reg && (await reg.pushManager.getSubscription());
+      if (sub && Notification.permission === 'granted') status.textContent = t('التنبيهات مفعّلة على هالجهاز ✓');
+    } catch (err) { /* المتصفح ما يدعم */ }
+  };
+  refresh();
+  enable.addEventListener('click', async () => { if (await enablePush()) refresh(); });
+  test.addEventListener('click', async () => {
+    const response = await fetch(test.dataset.url, { method: 'POST', headers: csrfHeader() }).catch(() => null);
+    const data = response ? await response.json().catch(() => ({})) : {};
+    if (response && response.status === 429) showToast(t('انتظر شوي وجرب مرة ثانية.'));
+    else showToast(data.ok ? t('أرسلنا تنبيه تجربة ✓') : t('ما وصل التنبيه. فعّل التنبيهات على هالجهاز أول.'));
+  });
 }
 
 /* ---------- تطبيق على الجوال (PWA) ---------- */
@@ -591,5 +654,6 @@ initFocusTimer();
 initAssistantChat();
 initReminders();
 initApp();
+initPushPanel();
 refreshDueDates();
 showTodayLabel();

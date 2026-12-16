@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ _('الإنجازات') }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>{{ _('الإنجازات') }}</h1>
+    <p class="muted">{{ _('كل ما تنجز وتركّز، تفتح شارات جديدة. الشارة اللي تاخذها تبقى لك.') }}</p>
+  </div>
+</header>
+
+<dl class="stats stats-4">
+  <div><dt>{{ _('السلسلة الحالية') }}</dt><dd>🔥 {{ stats.streak }}</dd></div>
+  <div><dt>{{ _('أطول سلسلة') }}</dt><dd>{{ stats.best_streak }}</dd></div>
+  <div><dt>{{ _('المهام المنجزة') }}</dt><dd>{{ stats.done }}</dd></div>
+  <div><dt>{{ _('الشارات') }}</dt><dd>{{ earned }}/{{ items|length }}</dd></div>
+</dl>
+
+<ul class="badge-grid">
+  {% for b in items %}
+    <li class="badge-card{{ ' is-earned' if b.earned else '' }}">
+      <span class="badge-icon" aria-hidden="true">{{ b.icon if b.earned else '🔒' }}</span>
+      <b>{{ _(b.name) }}</b>
+      <span class="muted">{{ _(b.desc) }}</span>
+      {% if not b.earned %}
+        <span class="badge-progress" role="progressbar" aria-valuemin="0" aria-valuemax="{{ b.goal }}" aria-valuenow="{{ b.value }}"
+              aria-label="{{ _(b.name) }}"><span style="--p: {{ b.pct }}%"></span></span>
+        <small class="muted" dir="ltr">{{ b.value }} / {{ b.goal }}</small>
+      {% else %}
+        <small class="earned-tag">✓ {{ _('حصلتها') }}</small>
+      {% endif %}
+    </li>
+  {% endfor %}
+</ul>
+{% endblock %}

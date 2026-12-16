@@ -52,7 +52,7 @@
         {% if g.user %}
           {% for endpoint, label in [('dashboard', _('لوحة التحكم')), ('subjects', _('التصنيفات')), ('tasks', _('المهام')),
                                      ('schedule', _('الجدول')), ('focus', _('مؤقت التركيز')), ('assistant', _('المساعد الذكي')),
-                                     ('groups', _('المجموعات')), ('history', _('السجل'))] %}
+                                     ('groups', _('المجموعات')), ('badges', _('الإنجازات')), ('history', _('السجل'))] %}
             <a href="{{ url_for(endpoint) }}" {% if ep == endpoint %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
           {% endfor %}
         {% else %}
@@ -105,7 +105,7 @@
   </div>
   {% endblock %}
 
-  <script>window.SF_I18N = {{ js_strings|tojson }};{% if g.user and g.user.email_verified %} window.SF_REMINDERS = {{ url_for('reminders')|tojson }};{% endif %}</script>
+  <script>window.SF_I18N = {{ js_strings|tojson }};{% if g.user and g.user.email_verified %} window.SF_REMINDERS = {{ url_for('reminders')|tojson }}; window.SF_PUSH_KEY = {{ push_key|tojson }};{% endif %}</script>
   <script src="{{ url_for('static', filename='js/main.js') }}" defer></script>
   {% block scripts %}{% endblock %}
 </body>

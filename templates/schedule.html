@@ -65,4 +65,36 @@
 </div>
 
 {{ task_dialog(subjects, next=request.full_path.rstrip('?')) }}
+
+<section class="panel calendar-panel" id="calendar" aria-labelledby="cal-h">
+  <h2 id="cal-h" class="panel-title">📅 {{ _('أضف مهامك لتقويم الجوال') }}</h2>
+  <p class="muted">{{ _('مهامك تطلع في تقويم Google أو آيفون، مع تنبيه قبل كل مهمة بربع ساعة. ولو اشتركت بالرابط، التقويم يتحدث لحاله كل ساعة.') }}</p>
+  {% if cal %}
+    <div class="cal-actions">
+      <a class="btn btn-primary" href="{{ cal.webcal }}">🍎 {{ _('أضف لتقويم آيفون') }}</a>
+      <a class="btn btn-primary" href="{{ cal.google }}" target="_blank" rel="noopener">📆 {{ _('أضف لتقويم Google') }}</a>
+      <a class="btn btn-ghost" href="{{ url_for('calendar_download') }}">⬇️ {{ _('تنزيل ملف .ics') }}</a>
+    </div>
+    <div class="field cal-link">
+      <label for="cal-url">{{ _('رابط الاشتراك (لا تشاركه مع أحد)') }}</label>
+      <div class="cal-copy">
+        <input id="cal-url" type="text" readonly value="{{ cal.feed }}" dir="ltr">
+        <button class="btn btn-ghost" type="button" data-copy="#cal-url">{{ _('نسخ') }}</button>
+      </div>
+    </div>
+    <form method="post" action="{{ url_for('calendar_link') }}" class="js-delete-form"
+          data-confirm="{{ _('الرابط القديم بيوقف، ولازم تضيف الجديد في التقويم. أكيد؟') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="link-btn" type="submit">↻ {{ _('سوّ رابط جديد') }}</button>
+    </form>
+  {% else %}
+    <div class="cal-actions">
+      <form method="post" action="{{ url_for('calendar_link') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-primary" type="submit">🔗 {{ _('جهّز رابط التقويم') }}</button>
+      </form>
+      <a class="btn btn-ghost" href="{{ url_for('calendar_download') }}">⬇️ {{ _('تنزيل ملف .ics') }}</a>
+    </div>
+  {% endif %}
+</section>
 {% endblock %}

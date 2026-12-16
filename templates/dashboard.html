@@ -25,6 +25,13 @@
   </div>
 </header>
 
+<a class="streak-strip" href="{{ url_for('badges') }}">
+  <span class="streak-fire{{ ' is-off' if not streak_days }}" aria-hidden="true">🔥</span>
+  <span><b>{{ count_label(streak_days, 'day') if streak_days else _('ابدأ سلسلتك اليوم') }}</b>
+    <small class="muted">{{ _('متتالية فيها إنجاز') if streak_days else _('أنجز مهمة أو جلسة تركيز كل يوم') }}</small></span>
+  <span class="streak-badges">🏅 {{ _('{n} من {total} شارة', n=badges_earned, total=badges_total) }}</span>
+</a>
+
 <section class="hero" aria-label="{{ _('تقدمك') }}">
   <p class="hero-line">
     {% if total %}

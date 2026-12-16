@@ -49,6 +49,18 @@
   </form>
 </div>
 
+{% if push_key %}
+<section class="panel push-panel" aria-labelledby="push-h">
+  <h2 id="push-h" class="panel-title">📲 {{ _('تنبيهات على الجوال') }}</h2>
+  <p class="muted">{{ _('يجيك تنبيه على الجوال نفسه (زي الواتساب) قبل مهامك بربع ساعة، حتى لو الموقع مقفل. فعّلها على كل جهاز تستخدمه.') }}</p>
+  <p class="muted small" id="push-status"></p>
+  <div class="cal-actions">
+    <button class="btn btn-primary" type="button" id="push-enable">🔔 {{ _('فعّل على هالجهاز') }}</button>
+    <button class="btn btn-ghost" type="button" id="push-test" data-url="{{ url_for('push_test') }}">{{ _('جرّب تنبيه') }}</button>
+  </div>
+</section>
+{% endif %}
+
 <div class="split split-even">
   <form class="panel account-form js-validate-form" method="post" aria-labelledby="pw-h">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

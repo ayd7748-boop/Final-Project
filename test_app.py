@@ -7,6 +7,7 @@ test_app.py — اختبارات assert لـ StudyFlow.
 تشتغل على ملفات CSV في مجلد مؤقت، فما تلمس بياناتك الحقيقية.
 """
 import contextlib
+import json
 import os
 import tempfile
 from datetime import date, datetime, timedelta, timezone
@@ -26,6 +27,7 @@ import assistant  # noqa: E402
 import i18n  # noqa: E402
 import mailer  # noqa: E402
 import passwords  # noqa: E402
+import push  # noqa: E402
 from storage import CSVStore, to_type  # noqa: E402
 from translations_en import EN  # noqa: E402
 
@@ -129,6 +131,7 @@ def test_i18n():
     keys |= {label for label, _kind in studyflow.ACTIONS.values()} | set(studyflow.MY_ACTIONS.values())
     keys |= set(studyflow.SORTS.values()) | set(studyflow.JS_STRINGS) | {studyflow.DEFAULT_GROUP}
     keys |= set(assistant.SUGGESTED_QUESTIONS)
+    keys |= {badge[part] for badge in studyflow.BADGES for part in ("name", "desc")}
     keys |= {item for member in studyflow.TEAM for item in member["items"]}
     missing = sorted(k for k in keys if k not in EN)
     assert not missing, f"نصوص بدون ترجمة: {missing}"
@@ -609,7 +612,7 @@ def test_full_flow():
     with c.session_transaction() as sess:
         sess["csrf"] = "t"
     r = c.post(f"/tasks/{tasks[0]['id']}/toggle", headers={"X-Requested-With": "fetch", "X-CSRF-Token": "t"})
-    assert r.get_json() == {"ok": True, "done": True, "repeated": False}
+    assert r.get_json() == {"ok": True, "done": True, "repeated": False, "badges": ["✅ أول خطوة"]}   # أول شارة
     assert store.get("tasks", tasks[0]["id"])["done_at"] != ""
 
     for page in ["/", "/subjects", "/subjects?group=عمل&sort=progress", "/tasks", "/history", "/history?tab=done",
@@ -1073,6 +1076,192 @@ def test_more_features():
         assert os.path.exists(icon["src"].lstrip("/")), icon["src"]
 
 
+@contextlib.contextmanager
+def push_box(status=201):
+    """يشغّل تنبيهات الجوال بمفتاح تجربة، ويلتقط طلبات الـ push بدل ما ترسل: (الرابط، الهيدرز)."""
+    calls, original = [], push.POST
+    saved = os.environ.get("VAPID_PRIVATE")
+    os.environ["VAPID_PRIVATE"] = push.generate_private_key()
+    push.POST = lambda url, headers: calls.append((url, headers)) or status
+    try:
+        yield calls
+    finally:
+        push.POST = original
+        os.environ.pop("VAPID_PRIVATE", None)
+        if saved is not None:
+            os.environ["VAPID_PRIVATE"] = saved
+
+
+def test_calendar_push_badges():
+    store = studyflow.store()
+    for a in store.all("attempts"):
+        store.delete("attempts", id=a["id"])
+
+    # ---- السلاسل ----
+    d = date(2026, 12, 10)
+    assert studyflow.longest_streak(set()) == 0                                       # حدّي: فاضي
+    assert studyflow.longest_streak({d}) == 1
+    days = {d, d + timedelta(1), d + timedelta(2), d + timedelta(5), d + timedelta(6)}
+    assert studyflow.longest_streak(days) == 3                                        # أطول وحدة مو آخر وحدة
+
+    # ---- ملف التقويم ----
+    assert studyflow.ics_escape("a,b;c\\d\nس") == "a\\,b\\;c\\\\d\\nس"
+    long_line = "SUMMARY:" + "مراجعة " * 30
+    folded = studyflow.ics_fold(long_line)
+    assert all(len(part.encode("utf-8")) <= 75 for part in folded.split("\r\n"))     # كل سطر ≤ 75 بايت
+    assert folded.replace("\r\n ", "") == long_line                                  # يرجع نفسه بعد الدمج
+    assert studyflow.ics_fold("SHORT") == "SHORT"
+    now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    items = [
+        {"id": 1, "title": "اختبار, فيزياء", "subject": "علوم", "due_date": "2026-12-20", "due_time": "16:30", "duration": 90, "done": False},
+        {"id": 2, "title": "تسليم", "subject": "", "due_date": "2026-12-21", "due_time": "", "duration": 0, "done": True},
+        {"id": 3, "title": "بدون تاريخ", "subject": "", "due_date": "", "due_time": "", "duration": 0, "done": False},
+    ]
+    ics = studyflow.build_calendar(items, [{"id": 9, "title": "مذاكرة جماعية", "due_date": "2026-12-22", "done": False,
+                                            "group_name": "شلة"}], now)
+    assert ics.startswith("BEGIN:VCALENDAR\r\n") and ics.endswith("END:VCALENDAR\r\n")
+    assert "DTSTART:20261220T133000Z" in ics and "DTEND:20261220T150000Z" in ics       # الرياض 4:30 = 13:30 UTC
+    assert "SUMMARY:اختبار\\, فيزياء" in ics and "TRIGGER:-PT15M" in ics
+    assert "DTSTART;VALUE=DATE:20261221" in ics and "SUMMARY:✓ تسليم" in ics          # يوم كامل + منجزة
+    assert ics.count("BEGIN:VALARM") == 1                                             # المنجزة ما لها تنبيه
+    assert "بدون تاريخ" not in ics and "SUMMARY:👥 مذاكرة جماعية" in ics
+    assert ics.count("BEGIN:VEVENT") == 3
+
+    c, other = client_with_csrf(), client_with_csrf()
+    assert c.get("/calendar.ics").status_code == 302                                  # يحتاج دخول
+    signup(c, "calendar1")
+    signup(other, "calendar2")
+    user = store.all("users", username="calendar1")[0]
+    post(c, "/subjects/add", name="علوم")
+    post(c, "/tasks/add", title="درس", subject="علوم", due_date="2026-12-20", due_time="09:00", priority="high")
+    r = c.get("/calendar.ics")
+    assert r.status_code == 200 and r.mimetype == "text/calendar" and "attachment" in r.headers["Content-Disposition"]
+    assert "SUMMARY:درس" in r.get_data(as_text=True)
+    assert "جهّز رابط التقويم" in c.get("/schedule").get_data(as_text=True)
+    post(c, "/calendar/link")
+    token = store.get("users", user["id"])["cal_token"]
+    assert len(token) >= 20 and token in c.get("/schedule").get_data(as_text=True)
+    anon = studyflow.app.test_client()
+    feed = anon.get(f"/calendar/{token}.ics")                                         # بدون دخول: الرابط يكفي
+    assert feed.status_code == 200 and "SUMMARY:درس" in feed.get_data(as_text=True)
+    assert "درس" not in other.get("/calendar.ics").get_data(as_text=True)              # كل واحد تقويمه
+    assert anon.get("/calendar/short.ics").status_code == 404
+    assert anon.get("/calendar/" + "x" * 32 + ".ics").status_code == 404
+    post(c, "/calendar/link")                                                         # رابط جديد: القديم يوقف
+    assert anon.get(f"/calendar/{token}.ics").status_code == 404
+    token = store.get("users", user["id"])["cal_token"]
+    store.update("users", user["id"], disabled=True)
+    assert anon.get(f"/calendar/{token}.ics").status_code == 404                      # الحساب الموقوف
+    store.update("users", user["id"], disabled=False)
+
+    # ---- تنبيهات الجوال ----
+    assert push.allowed_endpoint("https://fcm.googleapis.com/fcm/send/abc")
+    assert push.allowed_endpoint("https://web.push.apple.com/QGxx")
+    assert not push.allowed_endpoint("http://fcm.googleapis.com/x")                   # لازم https
+    assert not push.allowed_endpoint("https://evil.com/fcm.googleapis.com")           # خدمة غير معروفة
+    assert not push.allowed_endpoint("https://fcm.googleapis.com.evil.com/x")
+    assert not push.allowed_endpoint("")
+    key = push.generate_private_key()
+    point = push.unb64url(push.public_key(key))
+    assert len(point) == 65 and point[0] == 4
+    assert push.on_curve((int.from_bytes(point[1:33], "big"), int.from_bytes(point[33:], "big")))
+    try:
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+        token_jwt = push.vapid_token("https://fcm.googleapis.com/fcm/send/x", key, "https://site", now=1000)
+        head, body, sig = token_jwt.split(".")
+        raw = push.unb64url(sig)
+        ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), point).verify(
+            encode_dss_signature(int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big")),
+            f"{head}.{body}".encode(), ec.ECDSA(hashes.SHA256()))                    # التوقيع صحيح (يرفع خطأ لو غلط)
+        assert json.loads(push.unb64url(body)) == {"aud": "https://fcm.googleapis.com", "exp": 1000 + 12 * 3600, "sub": "https://site"}
+    except ImportError:
+        pass
+    try:
+        push.public_key(push.b64url(b"\x00" * 32))                                    # خاطئ: صفر
+        assert False
+    except ValueError:
+        pass
+    assert push.send("https://fcm.googleapis.com/fcm/send/x", "s") == 0               # بدون مفتاح: ما يرسل
+
+    endpoint = "https://fcm.googleapis.com/fcm/send/device-1"
+    json_post = lambda client, url, data: client.post(url, json=data, headers={"X-CSRF-Token": "t"})   # noqa: E731
+    with c.session_transaction() as sess:
+        sess["csrf"] = "t"
+    assert json_post(c, "/push/subscribe", {"endpoint": "https://evil.com/x"}).status_code == 400
+    assert json_post(c, "/push/subscribe", {"endpoint": endpoint}).get_json() == {"ok": True}
+    json_post(c, "/push/subscribe", {"endpoint": endpoint})                           # نفس الجهاز ما يتكرر
+    assert len(store.all("push_subs", user_id=user["id"])) == 1
+    for i in range(12):
+        json_post(c, "/push/subscribe", {"endpoint": f"{endpoint}-{i}"})
+    assert len(store.all("push_subs", user_id=user["id"])) == 10                      # أقصى 10 أجهزة
+    for sub in store.all("push_subs", user_id=user["id"]):
+        store.delete("push_subs", id=sub["id"])
+    json_post(c, "/push/subscribe", {"endpoint": endpoint})
+    with push_box() as calls:
+        assert "تنبيهات على الجوال" in c.get("/account").get_data(as_text=True)
+        assert studyflow.notify_user(user, "عنوان", "نص", "/tasks") == 1
+        assert calls[0][0] == endpoint and calls[0][1]["Authorization"].startswith("vapid t=")
+        assert calls[0][1]["TTL"] == "3600"
+        assert anon.get("/push/pending").status_code == 401
+        pending = c.get("/push/pending").get_json()
+        assert pending["notices"] == [{"title": "عنوان", "body": "نص", "url": "/tasks"}]
+        assert c.get("/push/pending").get_json()["notices"] == []                     # ما يتكرر
+        r = c.post("/push/test", headers={"X-CSRF-Token": "t", "X-Requested-With": "fetch"})
+        assert r.get_json() == {"ok": True, "reached": 1}
+        for _i in range(studyflow.MAX_ATTEMPTS):
+            r = c.post("/push/test", headers={"X-CSRF-Token": "t"})
+        assert r.status_code == 429                                                   # محدود
+        for a in store.all("attempts"):
+            store.delete("attempts", id=a["id"])
+        # التذكير المجدول يوصل للجوال بعد
+        before = len(calls)
+        store.add("tasks", {"user_id": user["id"], "title": "قريبة", "subject": "علوم", "due_date": "2026-12-16",
+                            "due_time": "10:10", "done": False, "created_at": studyflow.now_iso()})
+        with studyflow.app.app_context():
+            studyflow.run_scheduled_jobs(datetime(2026, 12, 16, 10, 0, tzinfo=studyflow.RIYADH))
+        assert len(calls) == before + 1
+        assert any("قريبة" in n["title"] for n in c.get("/push/pending").get_json()["notices"])
+    with push_box(status=410):                                                        # الاشتراك انتهى: ينمسح
+        assert studyflow.notify_user(user, "x", "y") == 0
+        assert store.all("push_subs", user_id=user["id"]) == []
+    assert studyflow.notify_user(user, "x", "y") == 0                                 # بدون اشتراك
+    assert "تنبيهات على الجوال" not in c.get("/account").get_data(as_text=True)       # بدون مفتاح: القسم مخفي
+
+    # ---- الشارات ----
+    newbie = client_with_csrf()
+    signup(newbie, "badger1")
+    badger = store.all("users", username="badger1")[0]
+    stats = studyflow.badge_stats(badger["id"], studyflow.local_today())
+    assert stats["done"] == 0 and stats["streak"] == 0
+    items = studyflow.badge_list(stats, set())
+    assert len(items) == len(studyflow.BADGES) and not any(b["earned"] for b in items)
+    assert "ابدأ سلسلتك اليوم" in newbie.get("/").get_data(as_text=True)
+    today = studyflow.local_today()
+    for back in range(3):                                                             # 3 أيام متتالية
+        moment = datetime.combine(today - timedelta(days=back), datetime.min.time(), studyflow.RIYADH).replace(hour=5)
+        store.add("tasks", {"user_id": badger["id"], "title": f"t{back}", "subject": "s", "done": True,
+                            "done_at": moment.isoformat(timespec="seconds"), "created_at": studyflow.now_iso()})
+    store.add("focus", {"user_id": badger["id"], "minutes": 60, "created_at": studyflow.now_iso()})
+    stats = studyflow.badge_stats(badger["id"], today)
+    assert (stats["done"], stats["streak"], stats["best_streak"], stats["early"], stats["focus_minutes"]) == (3, 3, 3, 3, 60)
+    page = newbie.get("/badges").get_data(as_text=True)
+    assert "شارة جديدة" in page and "بداية نار" in page and "صاحي بدري" in page
+    seen = store.get("users", badger["id"])["badges_seen"].split(",")
+    assert {"first", "streak3", "early", "focus1h"} <= set(seen) and "done10" not in seen
+    assert studyflow.new_badges(store.get("users", badger["id"])) == []               # ما تنعرض مرتين
+    store.delete("tasks", user_id=badger["id"])                                       # حتى لو انحذفت المهام...
+    kept = studyflow.badge_list(studyflow.badge_stats(badger["id"], today), set(seen))
+    assert next(b for b in kept if b["id"] == "streak3")["earned"]                     # ...الشارة تبقى
+    progress = next(b for b in kept if b["id"] == "done10")
+    assert progress["value"] == 0 and progress["pct"] == 0 and not progress["earned"]
+    assert "🏅" in newbie.get("/").get_data(as_text=True)
+    store.update("users", badger["id"], lang="en")
+    newbie.get("/lang/en")
+    assert "Achievements" in newbie.get("/badges").get_data(as_text=True)
+
+
 def test_brute_force_protection():
     store = studyflow.store()
     for a in store.all("attempts"):
@@ -1128,7 +1317,8 @@ if __name__ == "__main__":
     tests = [test_validators, test_cleaners, test_percent_and_sorting, test_days, test_helpers, test_assistant, test_passwords,
              test_new_helpers, test_i18n, test_mailer,
              test_admin_token, test_admin_login, test_csv_store, test_full_flow, test_new_features,
-             test_brute_force_protection, test_email_features, test_more_features]
+             test_brute_force_protection, test_email_features, test_more_features,
+             test_calendar_push_badges]
     for test in tests:
         test()
         print("✓", test.__name__)

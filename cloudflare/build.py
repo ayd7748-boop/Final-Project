@@ -17,7 +17,7 @@ import shutil
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-PY_FILES = ["app.py", "assistant.py", "storage.py", "i18n.py", "translations_en.py", "mailer.py", "passwords.py"]
+PY_FILES = ["app.py", "assistant.py", "storage.py", "i18n.py", "translations_en.py", "mailer.py", "passwords.py", "push.py"]
 SKIP_STATIC = {"img/logo-512.png", "img/team/README.txt"}   # ملفات ما يستخدمها الموقع
 
 

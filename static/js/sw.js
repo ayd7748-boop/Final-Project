@@ -4,7 +4,7 @@
  * - الصفحات: من النت دايمًا (عشان البيانات تكون جديدة)، وإذا النت مقطوع نعرض صفحة /offline.
  * - ما نحفظ أي صفحة فيها بيانات المستخدم في الكاش.
  */
-const CACHE = 'studyflow-v2';
+const CACHE = 'studyflow-v3';
 const PRECACHE = ['/offline', '/static/css/style.css', '/static/js/main.js', '/static/img/logo.svg', '/static/img/icon-192.png'];
 
 self.addEventListener('install', (event) => {
@@ -40,4 +40,33 @@ self.addEventListener('fetch', (event) => {
       }))
     );
   }
+});
+
+/* ---------- التنبيهات (Web Push) ----------
+ * الموقع يرسل push فاضي، فنسأل /push/pending «وش التنبيهات؟» ونعرضها.
+ * لازم نعرض تنبيه واحد على الأقل (شرط المتصفح)، فلو فشل الطلب نعرض تنبيه عام. */
+self.addEventListener('push', (event) => {
+  event.waitUntil((async () => {
+    let notices = [];
+    try {
+      const response = await fetch('/push/pending', { credentials: 'include' });
+      if (response.ok) notices = (await response.json()).notices || [];
+    } catch (err) { /* بدون نت */ }
+    if (!notices.length) notices = [{ title: 'StudyFlow', body: 'عندك تنبيه جديد', url: '/' }];
+    await Promise.all(notices.map((n) => self.registration.showNotification(n.title, {
+      body: n.body, icon: '/static/img/icon-192.png', badge: '/static/img/icon-192.png',
+      data: { url: n.url || '/' }, tag: n.url || 'studyflow', renotify: true,
+    })));
+  })());
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || '/';
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const open = windows.find((w) => new URL(w.url).origin === self.location.origin);
+    if (open) { await open.focus(); return open.navigate(url); }
+    return self.clients.openWindow(url);
+  })());
 });

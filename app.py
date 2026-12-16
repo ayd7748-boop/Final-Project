@@ -26,6 +26,7 @@ import json
 import os
 import re
 import secrets
+import urllib.parse
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from functools import wraps
@@ -37,6 +38,7 @@ from flask import (
 from flask.sessions import SecureCookieSessionInterface
 
 import assistant as helper
+import push
 from i18n import LANGS, _, count_label, current_lang, day_label, month_name, pick_lang, time_label, weekday_name
 from passwords import check_password, hash_password
 from mailer import REASONS as MAIL_REASONS, mail_settings, send_alert_email, send_contact_email, send_email
@@ -184,6 +186,10 @@ JS_STRINGS = [
     "المساعد يكتب…", "ما قدرت أرد الحين. حاول مرة ثانية.",
     "⏰ «{title}» تبدأ الساعة {time} (بعد {min} دقيقة)",
     "على الآيفون: اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية».",
+    "🔔 فعّلنا التنبيهات على هالجهاز.", "ما قدرنا نفعّل التنبيهات. تأكد إنك سمحت لها من إعدادات المتصفح.",
+    "على الآيفون: ثبّت التطبيق أول (مشاركة ← إضافة إلى الشاشة الرئيسية)، وبعدين فعّل التنبيهات منه.",
+    "أرسلنا تنبيه تجربة ✓", "ما وصل التنبيه. فعّل التنبيهات على هالجهاز أول.", "انتظر شوي وجرب مرة ثانية.",
+    "🏅 شارة جديدة: {name}", "التنبيهات مفعّلة على هالجهاز ✓",
 ]
 
 
@@ -193,7 +199,8 @@ def inject_language():
     lang = current_lang()
     theme = request.cookies.get("theme") if has_request_context() else None
     return {"lang": lang, "dir": LANGS[lang]["dir"], "other_lang": "en" if lang == "ar" else "ar",
-            "js_strings": {text: _(text) for text in JS_STRINGS}, "theme": theme if theme in THEMES else ""}
+            "js_strings": {text: _(text) for text in JS_STRINGS}, "theme": theme if theme in THEMES else "",
+            "push_key": push.site_public_key()}
 
 
 def clock_label(hhmm):
@@ -438,6 +445,19 @@ def daily_counts(moments, today, days=14, weights=None):
     for r in result:
         r["height"] = percent(r["count"], top)
     return result
+
+
+def longest_streak(days):
+    """أطول عدد أيام متتالية فيها إنجاز (في أي وقت، مو بس الحين). days = مجموعة تواريخ."""
+    best = 0
+    for day in days:
+        if day - timedelta(days=1) in days:      # مو بداية سلسلة
+            continue
+        length = 1
+        while day + timedelta(days=length) in days:
+            length += 1
+        best = max(best, length)
+    return best
 
 
 def streak(days_with_activity, today):
@@ -685,6 +705,9 @@ def run_scheduled_jobs(now):
                     if task["reminded"]:
                         continue
                     store().update("tasks", task["id"], reminded=True)
+                    notify_user(user, f"⏰ {task['title']}",
+                                _("تبدأ الساعة {time} (بعد {n} دقيقة)", time=item["time"], n=item["in"]),
+                                f"/focus?task={task['id']}")
                     if email_user(user, _("تذكير: «{title}» الساعة {time}", title=task["title"], time=item["time"]), [
                         _("أهلًا {name}!", name=user["username"]),
                         "",
@@ -720,6 +743,248 @@ def run_scheduled_jobs(now):
                 if email_user(user, _("تقريرك الأسبوعي 📊"), weekly_lines(user, report)):
                     sent += 1
     return sent
+
+
+# ---------- تنبيهات الجوال (Web Push) ----------
+def notify_user(user, title, body, url="/"):
+    """ينبه كل أجهزة المستخدم: يحفظ التنبيه، ويرسل push فاضي يصحّي الـ service worker.
+
+    يرجع عدد الأجهزة اللي وصلها. الاشتراك اللي انتهى (404/410) ينمسح.
+    """
+    subs = store().all("push_subs", user_id=user["id"])
+    if not subs or not push.private_key():
+        return 0
+    store().add("notices", {"user_id": user["id"], "title": title[:120], "body": body[:300], "url": url,
+                            "created_at": now_iso()})
+    reached = 0
+    for sub in subs:
+        status = push.send(sub["endpoint"], SITE_URL)
+        if status in (404, 410):
+            store().delete("push_subs", id=sub["id"])
+        elif 200 <= status < 300:
+            reached += 1
+    return reached
+
+
+@app.post("/push/subscribe")
+@login_required
+def push_subscribe():
+    """يحفظ اشتراك هالجهاز في التنبيهات (JSON فيه endpoint). أقصى 10 أجهزة لكل مستخدم."""
+    endpoint = (request.get_json(silent=True) or {}).get("endpoint", "")
+    if not push.allowed_endpoint(endpoint):
+        return jsonify(ok=False, error="endpoint"), 400
+    store().delete("push_subs", endpoint=endpoint)          # نفس الجهاز ما يتكرر (ولو كان لحساب ثاني)
+    mine = store().all("push_subs", user_id=g.user["id"])
+    for old in mine[:max(0, len(mine) - 9)]:
+        store().delete("push_subs", id=old["id"])
+    store().add("push_subs", {"user_id": g.user["id"], "endpoint": endpoint, "created_at": now_iso()})
+    return jsonify(ok=True)
+
+
+@app.post("/push/unsubscribe")
+@login_required
+def push_unsubscribe():
+    """يشيل اشتراك هالجهاز."""
+    endpoint = (request.get_json(silent=True) or {}).get("endpoint", "")
+    store().delete("push_subs", endpoint=endpoint, user_id=g.user["id"])
+    return jsonify(ok=True)
+
+
+@app.get("/push/pending")
+def push_pending():
+    """الـ service worker يسأل «وش التنبيهات؟» بعد ما يوصله push. نرجعها ونمسحها (ما تتكرر)."""
+    if g.user is None:
+        return jsonify(ok=False, notices=[]), 401
+    notices = store().all("notices", user_id=g.user["id"])
+    store().delete("notices", user_id=g.user["id"])
+    return jsonify(ok=True, notices=[{"title": n["title"], "body": n["body"], "url": n["url"]} for n in notices[-5:]])
+
+
+@app.post("/push/test")
+@login_required
+def push_test():
+    """زر «جرّب تنبيه» في صفحة حسابي. محدود: 5 مرات كل 10 دقائق."""
+    keys = [f"push:{g.user['id']}"]
+    if blocked(keys):
+        return jsonify(ok=False, error="wait"), 429
+    store().add("attempts", {"key": keys[0], "created_at": now_iso()})
+    reached = notify_user(g.user, _("🔔 التنبيهات شغالة!"), _("بيوصلك تنبيه هنا قبل مهامك بربع ساعة."), "/")
+    return jsonify(ok=reached > 0, reached=reached)
+
+
+# ---------- التقويم (يضيف المهام لتقويم الجوال) ----------
+def ics_escape(text):
+    """ينظف النص لملف التقويم: الشرطة المائلة والفاصلة والفاصلة المنقوطة والسطر الجديد."""
+    return (str(text).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
+            .replace("\r\n", "\\n").replace("\n", "\\n"))
+
+
+def ics_fold(line):
+    """يقسم السطر الطويل (أكثر من 75 بايت) زي ما يطلب معيار التقويم: السطر الجاي يبدأ بمسافة."""
+    raw = line.encode("utf-8")
+    if len(raw) <= 75:
+        return line
+    parts, current = [], b""
+    for ch in line:
+        piece = ch.encode("utf-8")
+        if len(current) + len(piece) > (75 if not parts else 74):
+            parts.append(current.decode("utf-8"))
+            current = b""
+        current += piece
+    parts.append(current.decode("utf-8"))
+    return "\r\n ".join(parts)
+
+
+def utc_stamp(moment):
+    """وقت بصيغة التقويم بتوقيت UTC، مثل 20261216T173000Z."""
+    return moment.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def build_calendar(tasks, group_items, now):
+    """يبني ملف تقويم (.ics) من المهام: اللي لها وقت = موعد بمدته وتنبيه قبله، واللي بدون وقت = يوم كامل."""
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//StudyFlow//AR", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+             "X-WR-CALNAME:StudyFlow", "X-WR-TIMEZONE:Asia/Riyadh",
+             "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H"]
+    stamp = utc_stamp(now)
+    events = [(t, f"task-{t['id']}", t["title"], t.get("subject", "")) for t in tasks]
+    events += [(t, f"group-{t['id']}", f"👥 {t['title']}", t.get("group_name", "")) for t in group_items]
+    for item, uid, title, where in events:
+        if not item["due_date"]:
+            continue
+        day = date.fromisoformat(item["due_date"])
+        lines += ["BEGIN:VEVENT", f"UID:{uid}@studyflow", f"DTSTAMP:{stamp}",
+                  f"SUMMARY:{ics_escape(('✓ ' if item['done'] else '') + title)}"]
+        if where:
+            lines.append(f"DESCRIPTION:{ics_escape(where)}")
+        if item.get("due_time"):
+            start = datetime.combine(day, datetime.strptime(item["due_time"], "%H:%M").time(), RIYADH)
+            end = start + timedelta(minutes=item.get("duration") or 60)
+            lines += [f"DTSTART:{utc_stamp(start)}", f"DTEND:{utc_stamp(end)}"]
+            if not item["done"]:
+                lines += ["BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{ics_escape(title)}",
+                          f"TRIGGER:-PT{REMIND_MINUTES}M", "END:VALARM"]
+        else:
+            lines += [f"DTSTART;VALUE=DATE:{day.strftime('%Y%m%d')}",
+                      f"DTEND;VALUE=DATE:{(day + timedelta(days=1)).strftime('%Y%m%d')}"]
+        lines.append("END:VEVENT")
+    lines.append("END:VCALENDAR")
+    return "\r\n".join(ics_fold(line) for line in lines) + "\r\n"
+
+
+def calendar_for(user):
+    """ملف التقويم الكامل لمستخدم: مهامه ومهام مجموعاته اللي لها تاريخ."""
+    group_items = []
+    for member in store().all("members", user_id=user["id"]):
+        group = store().get("groups", member["group_id"])
+        if group:
+            group_items += [{**t, "group_name": group["name"]} for t in store().all("group_tasks", group_id=group["id"])]
+    body = build_calendar(store().all("tasks", user_id=user["id"]), group_items, datetime.now(timezone.utc))
+    return Response(body, mimetype="text/calendar", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/calendar.ics")
+@login_required
+def calendar_download():
+    """تنزيل ملف التقويم مرة وحدة (يفتحه الجوال ويضيف المهام)."""
+    response = calendar_for(g.user)
+    response.headers["Content-Disposition"] = "attachment; filename=studyflow.ics"
+    return response
+
+
+@app.get("/calendar/<token>.ics")
+def calendar_feed(token):
+    """رابط الاشتراك: تطبيق التقويم يسحبه كل شوي فيتحدث لحاله. الرابط السري هو الصلاحية."""
+    if len(token) < 20:
+        abort(404)
+    user = next((u for u in store().all("users", cal_token=token) if not u["disabled"]), None)
+    if user is None:
+        abort(404)
+    return calendar_for(user)
+
+
+@app.post("/calendar/link")
+@login_required
+def calendar_link():
+    """ينشئ رابط اشتراك جديد (والقديم يوقف) إذا انتشر الرابط."""
+    store().update("users", g.user["id"], cal_token=secrets.token_urlsafe(24))
+    flash(_("جهّزنا رابط تقويم جديد. الرابط القديم ما يشتغل الحين."), "success")
+    return redirect(url_for("schedule") + "#calendar")
+
+
+def calendar_links(user):
+    """روابط الاشتراك للقالب: https و webcal (آيفون) و Google، أو None إذا ما فيه رابط."""
+    if not user["cal_token"]:
+        return None
+    feed = url_for("calendar_feed", token=user["cal_token"], _external=True).replace("http://", "https://", 1)
+    webcal = "webcal://" + feed.split("://", 1)[1]
+    return {"feed": feed, "webcal": webcal,
+            "google": "https://calendar.google.com/calendar/r?cid=" + urllib.parse.quote(webcal, safe="")}
+
+
+# ---------- الشارات والإنجازات ----------
+# كل شارة: رمز، اسم، وصف، والرقم اللي نقيسه (stat) والهدف (goal)
+BADGES = [
+    {"id": "first", "icon": "✅", "name": "أول خطوة", "desc": "أنجزت أول مهمة", "stat": "done", "goal": 1},
+    {"id": "done10", "icon": "🥉", "name": "منجز", "desc": "أنجزت 10 مهام", "stat": "done", "goal": 10},
+    {"id": "done50", "icon": "🥈", "name": "منجز محترف", "desc": "أنجزت 50 مهمة", "stat": "done", "goal": 50},
+    {"id": "done100", "icon": "🥇", "name": "أسطورة الإنجاز", "desc": "أنجزت 100 مهمة", "stat": "done", "goal": 100},
+    {"id": "streak3", "icon": "🔥", "name": "بداية نار", "desc": "3 أيام متتالية فيها إنجاز", "stat": "best_streak", "goal": 3},
+    {"id": "streak7", "icon": "🔥", "name": "أسبوع نار", "desc": "7 أيام متتالية فيها إنجاز", "stat": "best_streak", "goal": 7},
+    {"id": "streak30", "icon": "🏆", "name": "شهر كامل", "desc": "30 يوم متتالي فيه إنجاز", "stat": "best_streak", "goal": 30},
+    {"id": "focus1h", "icon": "⏱️", "name": "ساعة تركيز", "desc": "60 دقيقة في مؤقت التركيز", "stat": "focus_minutes", "goal": 60},
+    {"id": "focus10h", "icon": "🧠", "name": "عقل مركّز", "desc": "10 ساعات في مؤقت التركيز", "stat": "focus_minutes", "goal": 600},
+    {"id": "planner", "icon": "📅", "name": "المخطط", "desc": "10 مهام لها وقت في الجدول", "stat": "planned", "goal": 10},
+    {"id": "early", "icon": "🌅", "name": "صاحي بدري", "desc": "أنجزت مهمة قبل 7 الصبح", "stat": "early", "goal": 1},
+    {"id": "night", "icon": "🦉", "name": "بومة الليل", "desc": "أنجزت مهمة بين 12 و 4 الفجر", "stat": "night", "goal": 1},
+    {"id": "team", "icon": "🤝", "name": "روح الفريق", "desc": "انضميت لمجموعة دراسة", "stat": "groups", "goal": 1},
+]
+
+
+def badge_stats(user_id, today):
+    """الأرقام اللي تحدد الشارات: المنجز، أطول سلسلة، السلسلة الحالية، دقائق التركيز، وغيرها."""
+    tasks = store().all("tasks", user_id=user_id)
+    focus = store().all("focus", user_id=user_id)
+    done_times = [m for t in tasks if t["done"] and (m := to_local(t["done_at"]))]
+    active_days = {m.date() for m in done_times} | {m.date() for f in focus if (m := to_local(f["created_at"]))}
+    return {"done": len(done_times), "best_streak": longest_streak(active_days),
+            "streak": streak(active_days, today), "focus_minutes": sum(f["minutes"] for f in focus),
+            "planned": sum(1 for t in tasks if t["due_time"]),
+            "early": sum(1 for m in done_times if 4 <= m.hour < 7),
+            "night": sum(1 for m in done_times if 0 <= m.hour < 4),
+            "groups": len(store().all("members", user_id=user_id))}
+
+
+def badge_list(stats, seen):
+    """كل الشارات مع حالتها: earned (حصلها؟) و pct (نسبة التقدم). اللي انحصلت مرة تبقى."""
+    result = []
+    for badge in BADGES:
+        value = stats[badge["stat"]]
+        earned = value >= badge["goal"] or badge["id"] in seen
+        result.append({**badge, "value": min(value, badge["goal"]), "earned": earned,
+                       "pct": 100 if earned else percent(value, badge["goal"])})
+    return result
+
+
+def new_badges(user):
+    """الشارات اللي حصلها المستخدم وما انعرضت له قبل. يحفظها كـ «انعرضت» ويرجعها."""
+    seen = set(filter(None, (user["badges_seen"] or "").split(",")))
+    earned = [b for b in badge_list(badge_stats(user["id"], local_today()), seen) if b["earned"]]
+    fresh = [b for b in earned if b["id"] not in seen]
+    if fresh:
+        store().update("users", user["id"], badges_seen=",".join(sorted(seen | {b["id"] for b in fresh})))
+    return fresh
+
+
+@app.get("/badges")
+@login_required
+def badges():
+    """صفحة الإنجازات: كل الشارات، المحصّلة والمقفلة مع نسبة التقدم."""
+    for badge in new_badges(g.user):
+        flash(_("🏅 شارة جديدة: {icon} {name}", icon=badge["icon"], name=_(badge["name"])), "success")
+    user = store().get("users", g.user["id"])
+    stats = badge_stats(user["id"], local_today())
+    items = badge_list(stats, set((user["badges_seen"] or "").split(",")))
+    return render_template("badges.html", items=items, stats=stats, earned=sum(b["earned"] for b in items))
 
 
 def weekly_report(tasks, focus, today):
@@ -1071,7 +1336,7 @@ def delete_user_data(user_id):
     """يحذف كل بيانات المستخدم: تصنيفاته ومهامه وجلسات تركيزه وسجله ورسائله، ثم الحساب نفسه."""
     for group in store().all("groups", owner_id=user_id):          # مجموعاته تنحذف معه
         delete_group_data(group["id"])
-    for table in ("subjects", "tasks", "focus", "logs", "messages", "codes", "members"):
+    for table in ("subjects", "tasks", "focus", "logs", "messages", "codes", "members", "push_subs", "notices"):
         store().delete(table, user_id=user_id)
     store().delete("users", id=user_id)
 
@@ -1168,8 +1433,14 @@ def dashboard():
     today_plan = sorted((t for t in tasks if t["due_date"] == today and t["due_time"]), key=task_sort_key)
     focus_today = sum(f["minutes"] for f in my_focus_sessions() if f["local"].date() == local_today())
     suggestion = helper.suggest_next(tasks, datetime.now(RIYADH))
+    for badge in new_badges(g.user):
+        flash(_("🏅 شارة جديدة: {icon} {name}", icon=badge["icon"], name=_(badge["name"])), "success")
+    user = store().get("users", g.user["id"])
+    progress = badge_stats(user["id"], local_today())
+    earned = sum(b["earned"] for b in badge_list(progress, set((user["badges_seen"] or "").split(","))))
     return render_template("dashboard.html", stats=stats, upcoming_tasks=pending[:5], subjects=subjects,
-                           today_plan=today_plan, focus_today=focus_today, suggestion=suggestion)
+                           today_plan=today_plan, focus_today=focus_today, suggestion=suggestion,
+                           streak_days=progress["streak"], badges_earned=earned, badges_total=len(BADGES))
 
 
 @app.get("/subjects")
@@ -1245,7 +1516,7 @@ def schedule():
     return render_template(
         "schedule.html", days=days, by_day=by_day, hours=hours, today=today, week_label=week_label,
         prev_week=(start - timedelta(days=7)).isoformat(), next_week=(start + timedelta(days=7)).isoformat(),
-        is_this_week=start == week_start(today), subjects=my_subjects(),
+        is_this_week=start == week_start(today), subjects=my_subjects(), cal=calendar_links(g.user),
         total_minutes=(last_hour - first_hour) * 60, now_top=now_top if 0 <= now_top < (last_hour - first_hour) * 60 else None,
     )
 
@@ -1543,8 +1814,12 @@ def toggle_task(task_id):
                                                                    "priority", "repeat")},
                                          "user_id": g.user["id"], "due_date": next_due(task["due_date"], task["repeat"]),
                                          "done": False, "created_at": now_iso(), "done_at": ""})
+    fresh = new_badges(store().get("users", g.user["id"])) if done else []
     if is_ajax():
-        return jsonify(ok=True, done=done, repeated=bool(repeated))
+        return jsonify(ok=True, done=done, repeated=bool(repeated),
+                       badges=[f"{b['icon']} {_(b['name'])}" for b in fresh])
+    for badge in fresh:
+        flash(_("🏅 شارة جديدة: {icon} {name}", icon=badge["icon"], name=_(badge["name"])), "success")
     if repeated:
         flash(_("أضفت المرة الجاية من «{title}» بتاريخ {date}.", title=task["title"], date=repeated["due_date"]), "success")
     return redirect(request.referrer or url_for("tasks"))

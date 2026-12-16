@@ -22,6 +22,8 @@ TABLES = {
         "notify_reminders": bool, "notify_summary": bool, "summary_sent": str,   # التنبيهات
         "notify_weekly": bool, "weekly_sent": str,                 # التقرير الأسبوعي
         "disabled": bool,                                          # المشرف أوقف الحساب
+        "cal_token": str,                                          # رابط التقويم السري
+        "badges_seen": str,                                        # الشارات اللي انعرضت له (مفصولة بفاصلة)
     },
     "subjects": {"id": int, "user_id": int, "name": str, "color": str, "group": str, "created_at": str},
     "tasks": {
@@ -42,6 +44,9 @@ TABLES = {
     # رموز التحقق من الإيميل وروابط استرجاع كلمة المرور (نحفظ بصمتها بس، مو الرمز نفسه)
     "codes": {"id": int, "user_id": int, "purpose": str, "code_hash": str, "created_at": str, "tries": int},
     "settings": {"id": int, "key": str, "value": str},
+    # تنبيهات الجوال: اشتراكات المتصفحات، والتنبيهات اللي تنتظر الـ service worker يقراها
+    "push_subs": {"id": int, "user_id": int, "endpoint": str, "created_at": str},
+    "notices": {"id": int, "user_id": int, "title": str, "body": str, "url": str, "created_at": str},
     # مجموعات الدراسة: مجموعة + أعضاؤها + مهامها المشتركة
     "groups": {"id": int, "name": str, "code": str, "owner_id": int, "created_at": str},
     "members": {"id": int, "group_id": int, "user_id": int, "created_at": str},

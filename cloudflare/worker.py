@@ -16,6 +16,7 @@ from workers import wsgi
 
 import cf_smtp
 import mailer
+import push
 from app import RIYADH, app, run_scheduled_jobs, use_cloudflare_env
 from cf_static import STATIC
 from cf_templates import TEMPLATES
@@ -42,7 +43,18 @@ app.view_functions["static"] = serve_static          # بدل قراءة الم�
 
 # الإيميل: نرسل عن طريق socket حق Cloudflare بدل smtplib
 mailer.SEND = cf_smtp.send
-MAIL_KEYS = ("MAIL_USERNAME", "MAIL_PASSWORD", "MAIL_TO")
+MAIL_KEYS = ("MAIL_USERNAME", "MAIL_PASSWORD", "MAIL_TO", "VAPID_PRIVATE")
+
+
+def fetch_post(url, headers):
+    """تنبيهات الجوال على Cloudflare: POST فاضي عن طريق fetch حق JavaScript (ما فيه urllib شغّال). يرجع رقم الحالة."""
+    from js import Object, fetch
+    from pyodide.ffi import run_sync, to_js
+    options = to_js({"method": "POST", "headers": headers, "body": ""}, dict_converter=Object.fromEntries)
+    return int(run_sync(fetch(url, options)).status)
+
+
+push.POST = fetch_post
 
 
 def copy_mail_settings(env):
