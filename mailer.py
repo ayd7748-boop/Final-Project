@@ -31,7 +31,7 @@ REASONS = {
 def mail_settings():
     """يرجع (المرسل، كلمة المرور، المستلم) أو None إذا ما انضبط الإيميل."""
     username = os.environ.get("MAIL_USERNAME", "").strip()
-    password = os.environ.get("MAIL_PASSWORD", "").replace(" ", "")  # Google يعرضها بمسافات
+    password = "".join(os.environ.get("MAIL_PASSWORD", "").split())  # Google يعرضها بمسافات، ونشيل أي سطر زايد
     if not username or not password:
         return None
     return username, password, os.environ.get("MAIL_TO", "").strip() or username

@@ -374,7 +374,7 @@ def test_mailer():
         assert mailer.send_contact_email(message) is False          # بدون إعداد: ما يرسل ولا يتعطل
         assert message["email_error"] == "not_configured"
         os.environ["MAIL_USERNAME"] = "site@gmail.com"
-        os.environ["MAIL_PASSWORD"] = "abcd efgh ijkl mnop"
+        os.environ["MAIL_PASSWORD"] = "abcd efgh ijkl mnop\n"                  # حدّي: مسافات وسطر زايد
         assert mailer.mail_settings() == ("site@gmail.com", "abcdefghijklmnop", "site@gmail.com")
         email = mailer.build_contact_email(message, "site@gmail.com", "site@gmail.com")
         assert email["Reply-To"] == "sara@mail.com" and "سارة" in email["Subject"]
