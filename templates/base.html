@@ -7,6 +7,11 @@
   {% block meta %}{% endblock %}
   <title>{% block title %}StudyFlow{% endblock %} — StudyFlow</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/logo.svg') }}">
+  <link rel="manifest" href="{{ url_for('manifest') }}">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/logo-512.png') }}">
+  <meta name="theme-color" content="#0FA97A">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="StudyFlow">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@300;400;500;600&display=swap" rel="stylesheet">
@@ -47,7 +52,7 @@
         {% if g.user %}
           {% for endpoint, label in [('dashboard', _('لوحة التحكم')), ('subjects', _('التصنيفات')), ('tasks', _('المهام')),
                                      ('schedule', _('الجدول')), ('focus', _('مؤقت التركيز')), ('assistant', _('المساعد الذكي')),
-                                     ('history', _('السجل'))] %}
+                                     ('groups', _('المجموعات')), ('history', _('السجل'))] %}
             <a href="{{ url_for(endpoint) }}" {% if ep == endpoint %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
           {% endfor %}
         {% else %}
@@ -68,6 +73,9 @@
           <span aria-hidden="true">{{ '☀️' if theme == 'dark' else '🌙' }}</span>
           {{ _('الوضع الفاتح') if theme == 'dark' else _('الوضع الداكن') }}
         </a>
+        <button class="lang-switch install-btn" type="button" id="install-btn" hidden>
+          <span aria-hidden="true">📲</span> {{ _('ثبّت التطبيق') }}
+        </button>
         {% if g.user %}
           <button class="lang-switch notify-btn" type="button" id="notify-btn" hidden>
             <span aria-hidden="true">🔔</span> {{ _('فعّل التنبيهات') }}

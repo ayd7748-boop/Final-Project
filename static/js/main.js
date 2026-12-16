@@ -549,6 +549,36 @@ function initReminders() {
   setInterval(check, 60 * 1000);
 }
 
+/* ---------- تطبيق على الجوال (PWA) ---------- */
+function initApp() {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => { /* المتصفح ما يدعمه: عادي */ });
+  }
+  const button = $('#install-btn');
+  if (!button) return;
+  let prompt = null;
+  window.addEventListener('beforeinstallprompt', (event) => {   // كروم وأندرويد: نعرض زر «ثبّت التطبيق»
+    event.preventDefault();
+    prompt = event;
+    button.hidden = false;
+  });
+  button.addEventListener('click', async () => {
+    if (prompt) {
+      prompt.prompt();
+      await prompt.userChoice.catch(() => null);
+      prompt = null;
+      button.hidden = true;
+    } else {
+      alert(t('على الآيفون: اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية».'));
+    }
+  });
+  // آيفون ما يدعم beforeinstallprompt: نعرض الزر مع الشرح إذا الموقع مو مثبّت
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const installed = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (ios && !installed) button.hidden = false;
+  window.addEventListener('appinstalled', () => { button.hidden = true; });
+}
+
 /* ---------- تشغيل كل شيء ---------- */
 initMobileNav();
 initFlashMessages();
@@ -560,5 +590,6 @@ initCopyButtons();
 initFocusTimer();
 initAssistantChat();
 initReminders();
+initApp();
 refreshDueDates();
 showTodayLabel();

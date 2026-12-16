@@ -944,6 +944,133 @@ def test_email_features():
         assert i18n._("الإيميل") == "الإيميل"
 
 
+def test_more_features():
+    store = studyflow.store()
+    for a in store.all("attempts"):
+        store.delete("attempts", id=a["id"])
+
+    # التقرير الأسبوعي: حالة عادية + أسبوع فاضي
+    today = date(2026, 12, 18)                                       # جمعة
+    tasks = [
+        {"done": True, "done_at": "2026-12-17T08:00:00+00:00", "due_date": "", "title": "a"},
+        {"done": True, "done_at": "2026-12-17T09:00:00+00:00", "due_date": "", "title": "b"},
+        {"done": True, "done_at": "2026-12-15T09:00:00+00:00", "due_date": "", "title": "c"},
+        {"done": True, "done_at": "2026-12-05T09:00:00+00:00", "due_date": "", "title": "old"},   # الأسبوع اللي قبله
+        {"done": False, "done_at": "", "due_date": "2026-12-01", "title": "late"},
+        {"done": False, "done_at": "", "due_date": "2026-12-30", "title": "later"},
+    ]
+    focus = [{"minutes": 25, "created_at": "2026-12-16T10:00:00+00:00"}, {"minutes": 50, "created_at": "2026-11-01T10:00:00+00:00"}]
+    report = studyflow.weekly_report(tasks, focus, today)
+    assert (report["done"], report["focus_minutes"], report["sessions"]) == (3, 25, 1)
+    assert report["best_day"] == date(2026, 12, 17) and report["best_count"] == 2
+    assert (report["pending"], report["overdue"], report["prev_done"]) == (2, 1, 1)
+    empty = studyflow.weekly_report([], [], today)
+    assert empty["done"] == 0 and empty["best_day"] is None
+    with studyflow.app.test_request_context("/"):
+        lines = studyflow.weekly_lines({"username": "x"}, report)
+        assert any("أنجزت 3" in line for line in lines) and any("أحسن" in line for line in lines)
+        assert not any("أفضل يوم" in line for line in studyflow.weekly_lines({"username": "x"}, empty))
+
+    with mailbox() as sent:
+        c = client_with_csrf()
+        signup(c, "weekly1")
+        user = store.all("users", username="weekly1")[0]
+        assert user["notify_weekly"]
+        with studyflow.app.app_context():
+            friday9 = datetime(2026, 12, 18, 9, 0, tzinfo=studyflow.RIYADH)
+            studyflow.run_scheduled_jobs(friday9)
+            assert any(m[0] == "weekly1@example.com" and "الأسبوعي" in m[1] for m in sent)
+            before = len(sent)
+            studyflow.run_scheduled_jobs(friday9 + timedelta(minutes=5))           # مرة وحدة بس
+            studyflow.run_scheduled_jobs(datetime(2026, 12, 17, 9, 0, tzinfo=studyflow.RIYADH))  # خميس: لا
+            assert not any(m[0] == "weekly1@example.com" for m in sent[before:])
+        post(c, "/account", action="notify", notify_reminders="1", notify_summary="1")
+        assert not store.get("users", user["id"])["notify_weekly"]
+
+    # مجموعات الدراسة
+    a, b, outsider = client_with_csrf(), client_with_csrf(), client_with_csrf()
+    signup(a, "leader1")
+    signup(b, "member1")
+    signup(outsider, "outsider1")
+    assert "مجموعاتي" in a.get("/groups").get_data(as_text=True)
+    assert post(a, "/groups/new", name="   ").status_code == 302 and store.all("groups", owner_id=store.all("users", username="leader1")[0]["id"]) == []
+    r = post(a, "/groups/new", name="  شلة   الفيزياء ")
+    group = store.all("groups", name="شلة الفيزياء")[0]                      # المسافات انشالت
+    assert r.headers["Location"].endswith(f"/groups/{group['id']}")
+    assert len(group["code"]) == 6 and all(ch in studyflow.CODE_CHARS for ch in group["code"])
+    assert outsider.get(f"/groups/{group['id']}").status_code == 404           # مو عضو
+    post(b, "/groups/join", code=group["code"].lower())                       # الحروف الصغيرة تمشي
+    assert len(store.all("members", group_id=group["id"])) == 2
+    post(b, "/groups/join", code=group["code"])                               # مرتين: ما يتكرر
+    assert len(store.all("members", group_id=group["id"])) == 2
+    post(b, f"/groups/{group['id']}/tasks", title="حل التمارين", due_date="2026-12-20")
+    post(b, f"/groups/{group['id']}/tasks", title="   ")                        # فاضي: ما ينضاف
+    items = store.all("group_tasks", group_id=group["id"])
+    assert len(items) == 1
+    post(a, f"/groups/{group['id']}/tasks/{items[0]['id']}/toggle")
+    assert store.get("group_tasks", items[0]["id"])["done_by"] == "leader1"
+    page = b.get(f"/groups/{group['id']}").get_data(as_text=True)
+    assert "حل التمارين" in page and "leader1" in page and "member1" in page
+    assert post(outsider, f"/groups/{group['id']}/tasks", title="x").status_code == 404
+    post(a, f"/groups/{group['id']}/tasks", title="مهمة القائد")
+    leader_task = store.all("group_tasks", title="مهمة القائد")[0]
+    assert post(b, f"/groups/{group['id']}/tasks/{leader_task['id']}/delete").status_code == 403   # مو حقه
+    assert post(b, f"/groups/{group['id']}/code").status_code == 403
+    old_code = group["code"]
+    post(a, f"/groups/{group['id']}/code")
+    assert store.get("groups", group["id"])["code"] != old_code
+    # تخمين الرموز ينقفل
+    for _i in range(studyflow.MAX_ATTEMPTS):
+        post(outsider, "/groups/join", code="ZZZZZZ")
+    post(outsider, "/groups/join", code=store.get("groups", group["id"])["code"])
+    assert len(store.all("members", group_id=group["id"])) == 2
+    for x in store.all("attempts"):
+        store.delete("attempts", id=x["id"])
+    # الترتيب
+    member = store.all("users", username="member1")[0]
+    store.add("tasks", {"user_id": member["id"], "title": "خاص", "subject": "s", "done": True, "done_at": studyflow.now_iso()})
+    with studyflow.app.test_request_context("/"):
+        from flask import g
+        g.user = member
+        board = studyflow.group_board(store.get("groups", group["id"]), studyflow.local_today())
+        assert [row["name"] for row in board] == ["member1", "leader1"] and board[0]["me"] and board[1]["owner"]
+    assert "خاص" not in a.get(f"/groups/{group['id']}").get_data(as_text=True)   # مهامه الخاصة ما تبان
+    post(b, f"/groups/{group['id']}/leave")
+    assert len(store.all("members", group_id=group["id"])) == 1
+    post(a, f"/groups/{group['id']}/leave")                                   # صاحبها طلع: تنحذف
+    assert store.get("groups", group["id"]) is None and store.all("group_tasks", group_id=group["id"]) == []
+
+    # إيقاف وحذف من المشرف
+    admin = client_with_csrf()
+    assert post(admin, f"/admin/users/{member['id']}/disable").status_code == 404   # بدون دخول المشرف
+    with admin.session_transaction() as sess:
+        sess["admin_ok"] = True
+    assert "كل المستخدمين" in admin.get("/admin").get_data(as_text=True)
+    post(admin, f"/admin/users/{member['id']}/disable")
+    assert store.get("users", member["id"])["disabled"]
+    assert b.get("/tasks").status_code == 302                                 # انطرد من الجلسة
+    r = post(b, "/login", username="member1", password="secret1")
+    assert r.status_code == 403 and "موقوف" in r.get_data(as_text=True)
+    post(admin, f"/admin/users/{member['id']}/enable")
+    assert post(b, "/login", username="member1", password="secret1").status_code == 302
+    assert post(admin, f"/admin/users/{member['id']}/explode").status_code == 404
+    post(admin, f"/admin/users/{member['id']}/delete", confirm="wrong")
+    assert store.get("users", member["id"]) is not None
+    post(admin, f"/admin/users/{member['id']}/delete", confirm="member1")
+    assert store.get("users", member["id"]) is None and store.all("tasks", user_id=member["id"]) == []
+
+    # التطبيق (PWA)
+    c = client_with_csrf()
+    manifest = c.get("/manifest.webmanifest")
+    data = manifest.get_json(force=True)
+    assert manifest.status_code == 200 and data["start_url"] and data["icons"][0]["sizes"] == "512x512"
+    sw = c.get("/sw.js")
+    assert sw.status_code == 200 and sw.headers["Service-Worker-Allowed"] == "/" and b"caches" in sw.data
+    sw.close()
+    assert "بدون إنترنت" in c.get("/offline").get_data(as_text=True)
+    assert 'rel="manifest"' in c.get("/guide").get_data(as_text=True)
+
+
 def test_brute_force_protection():
     store = studyflow.store()
     for a in store.all("attempts"):
@@ -999,7 +1126,7 @@ if __name__ == "__main__":
     tests = [test_validators, test_cleaners, test_percent_and_sorting, test_days, test_helpers, test_assistant, test_passwords,
              test_new_helpers, test_i18n, test_mailer,
              test_admin_token, test_admin_login, test_csv_store, test_full_flow, test_new_features,
-             test_brute_force_protection, test_email_features]
+             test_brute_force_protection, test_email_features, test_more_features]
     for test in tests:
         test()
         print("✓", test.__name__)

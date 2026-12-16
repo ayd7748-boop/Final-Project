@@ -22,6 +22,7 @@ import contextlib
 import csv
 import hashlib
 import io
+import json
 import os
 import re
 import secrets
@@ -60,6 +61,9 @@ RESET_MINUTES = 30                # رابط استرجاع كلمة المرو�
 CODE_TRIES = 5                    # كم مرة تقدر تكتب الرمز غلط
 RESEND_SECONDS = 60               # أقل وقت بين إرسال رمزين
 SUMMARY_HOUR = 7                  # ملخص الصبح الساعة 7 بتوقيت الرياض
+WEEKLY_DAY, WEEKLY_HOUR = 4, 9    # التقرير الأسبوعي: الجمعة (4) الساعة 9 الصبح
+GROUP_MAX_MEMBERS = 30            # أكبر عدد أعضاء في مجموعة الدراسة
+CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # رموز الدعوة (بدون O/0 و I/1 عشان ما تلخبط)
 MAX_ATTEMPTS = 5                  # عدد محاولات الدخول الغلط المسموحة...
 BLOCK_MINUTES = 10                # ...خلال هالمدة، وبعدها يتقفل الدخول نفس المدة
 SCHEDULE_HOURS = (6, 24)          # ساعات جدول الأسبوع: من 6 الصبح إلى 12 بالليل
@@ -92,6 +96,14 @@ ACTIONS = {
     "change_email": ("غيّر إيميله", "user"),
     "forgot_password": ("طلب استرجاع كلمة المرور", "mail"),
     "reset_password": ("غيّر كلمة المرور من رابط الإيميل", "user"),
+    "create_group": ("أنشأ مجموعة دراسة", "add"),
+    "join_group": ("انضم لمجموعة دراسة", "user"),
+    "leave_group": ("طلع من مجموعة دراسة", "user"),
+    "delete_group": ("حذف مجموعة دراسة", "delete"),
+    "group_task": ("أضاف مهمة لمجموعة", "add"),
+    "admin_disable_user": ("المشرف أوقف حساب", "warn"),
+    "admin_enable_user": ("المشرف رجّع حساب", "user"),
+    "admin_delete_user": ("المشرف حذف حساب", "delete"),
 }
 
 # نفس الأحداث بصيغة المتكلم لصفحة "السجل" الخاصة بالمستخدم
@@ -104,6 +116,8 @@ MY_ACTIONS = {
     "edit_task": "عدّلت مهمة", "edit_subject": "عدّلت تصنيف",
     "change_password": "غيّرت كلمة المرور", "verify_email": "أكّدت إيميلك", "change_email": "غيّرت إيميلك",
     "forgot_password": "طلبت رابط استرجاع كلمة المرور", "reset_password": "غيّرت كلمة المرور من رابط الإيميل",
+    "create_group": "أنشأت مجموعة دراسة", "join_group": "انضميت لمجموعة دراسة", "leave_group": "طلعت من مجموعة دراسة",
+    "delete_group": "حذفت مجموعة دراسة", "group_task": "أضفت مهمة لمجموعة",
 }
 
 
@@ -169,6 +183,7 @@ JS_STRINGS = [
     "ما قدرنا نحفظ الجلسة. تأكد من الإنترنت.", "دقيقة", "StudyFlow · تركيز",
     "المساعد يكتب…", "ما قدرت أرد الحين. حاول مرة ثانية.",
     "⏰ «{title}» تبدأ الساعة {time} (بعد {min} دقيقة)",
+    "على الآيفون: اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية».",
 ]
 
 
@@ -459,8 +474,11 @@ def load_user_and_check_csrf():
     user_id = session.get("user_id")
     if user_id:
         g.user = store().get("users", user_id)
-        if g.user is None:
-            session.clear()
+        if g.user is None or g.user["disabled"]:
+            if g.user is not None:
+                flash(_("حسابك موقوف من المشرف. راسلنا من صفحة تواصل معنا."), "error")
+            g.user = None
+            session.pop("user_id", None)
 
     if request.method == "POST":
         sent = request.form.get("csrf_token") or request.headers.get("X-CSRF-Token", "")
@@ -657,6 +675,8 @@ def run_scheduled_jobs(now):
     today = now.date().isoformat()
     sent = 0
     for user in store().all("users", email_verified=True):
+        if user["disabled"]:
+            continue
         tasks = store().all("tasks", user_id=user["id"])
         with language(user["lang"]):
             if user["notify_reminders"]:
@@ -693,7 +713,54 @@ def run_scheduled_jobs(now):
                     lines.append(_("افتح StudyFlow: {url}", url=SITE_URL))
                     if email_user(user, _("ملخص يومك"), lines):
                         sent += 1
+            if (user["notify_weekly"] and now.weekday() == WEEKLY_DAY and now.hour == WEEKLY_HOUR
+                    and user["weekly_sent"] != today):
+                store().update("users", user["id"], weekly_sent=today)
+                report = weekly_report(tasks, store().all("focus", user_id=user["id"]), now.date())
+                if email_user(user, _("تقريرك الأسبوعي 📊"), weekly_lines(user, report)):
+                    sent += 1
     return sent
+
+
+def weekly_report(tasks, focus, today):
+    """أرقام آخر 7 أيام (اليوم ومعه 6 قبله): المنجز، دقائق التركيز، أفضل يوم، والباقي.
+
+    يرجع قاموس: done, focus_minutes, sessions, best_day (تاريخ أو None), best_count, pending, overdue, prev_done.
+    """
+    start = today - timedelta(days=6)
+    prev_start = start - timedelta(days=7)
+    per_day = Counter()
+    prev_done = 0
+    for t in tasks:
+        moment = to_local(t["done_at"]) if t["done"] else None
+        if moment and start <= moment.date() <= today:
+            per_day[moment.date()] += 1
+        elif moment and prev_start <= moment.date() < start:
+            prev_done += 1
+    week_focus = [f for f in focus if (m := to_local(f["created_at"])) and start <= m.date() <= today]
+    best = max(per_day.items(), key=lambda item: (item[1], item[0]), default=(None, 0))
+    pending = [t for t in tasks if not t["done"]]
+    return {"done": sum(per_day.values()), "focus_minutes": sum(f["minutes"] for f in week_focus),
+            "sessions": len(week_focus), "best_day": best[0], "best_count": best[1],
+            "pending": len(pending), "prev_done": prev_done,
+            "overdue": sum(1 for t in pending if t["due_date"] and t["due_date"] < today.isoformat())}
+
+
+def weekly_lines(user, report):
+    """نص إيميل التقرير الأسبوعي (بلغة المستخدم الحالية)."""
+    lines = [_("أهلًا {name}! هذا ملخص أسبوعك في StudyFlow:", name=user["username"]), "",
+             _("✅ أنجزت {n} مهام", n=report["done"]),
+             _("⏱️ ركّزت {n} دقيقة في {s} جلسات", n=report["focus_minutes"], s=report["sessions"])]
+    if report["best_day"]:
+        lines.append(_("🏆 أفضل يوم: {day} ({n} مهام)", day=weekday_name(report["best_day"]), n=report["best_count"]))
+    diff = report["done"] - report["prev_done"]
+    if diff > 0:
+        lines.append(_("📈 أحسن من الأسبوع اللي قبله بـ {n} مهام. كمل!", n=diff))
+    elif diff < 0:
+        lines.append(_("📉 أقل من الأسبوع اللي قبله بـ {n} مهام. هالأسبوع تعوّض!", n=-diff))
+    lines += ["", _("باقي عندك {n} مهام، منها {late} متأخرة.", n=report["pending"], late=report["overdue"]),
+              "", _("افتح StudyFlow: {url}", url=SITE_URL)]
+    return lines
 
 
 def use_cloudflare_env(env):
@@ -762,7 +829,7 @@ def register():
                 "password_hash": hash_password(password),
                 "created_at": now_iso(),
                 "email": email.lower(), "email_verified": False, "lang": g.lang,
-                "notify_reminders": True, "notify_summary": True,
+                "notify_reminders": True, "notify_summary": True, "notify_weekly": True,
             })
             was_admin = session.get("admin_ok")
             session.clear()  # جلسة جديدة بعد الدخول (حماية من سرقة الجلسة)
@@ -791,6 +858,9 @@ def login():
             flash(_("محاولات دخول غلط كثيرة. انتظر {n} دقائق وجرب مرة ثانية.", n=BLOCK_MINUTES), "error")
             return render_template("auth.html", mode="login", username=username), 429
         user = next((u for u in store().all("users") if u["username"].lower() == username.lower()), None)
+        if user and user["disabled"] and check_password(user["password_hash"], password):
+            flash(_("حسابك موقوف من المشرف. راسلنا من صفحة تواصل معنا."), "error")
+            return render_template("auth.html", mode="login", username=username), 403
         if user and check_password(user["password_hash"], password):
             clear_failures(keys)
             was_admin = session.get("admin_ok")
@@ -865,7 +935,7 @@ def forgot_password():
             store().add("attempts", {"key": key, "created_at": now_iso()})
         wanted = request.form.get("who", "").strip().lower()
         user = next((u for u in store().all("users", email_verified=True)
-                     if wanted and wanted in (u["username"].lower(), u["email"].lower())), None)
+                     if wanted and not u["disabled"] and wanted in (u["username"].lower(), u["email"].lower())), None)
         if user:
             token = secrets.token_urlsafe(32)
             store().delete("codes", user_id=user["id"], purpose="reset")
@@ -934,7 +1004,8 @@ def account():
     action = request.form.get("action") if request.method == "POST" else None
     if action == "notify":
         store().update("users", g.user["id"], notify_reminders=bool(request.form.get("notify_reminders")),
-                       notify_summary=bool(request.form.get("notify_summary")))
+                       notify_summary=bool(request.form.get("notify_summary")),
+                       notify_weekly=bool(request.form.get("notify_weekly")))
         flash(_("تم حفظ إعدادات التنبيهات."), "success")
         return redirect(url_for("account"))
     if action == "email":
@@ -998,7 +1069,9 @@ def account_stats():
 
 def delete_user_data(user_id):
     """يحذف كل بيانات المستخدم: تصنيفاته ومهامه وجلسات تركيزه وسجله ورسائله، ثم الحساب نفسه."""
-    for table in ("subjects", "tasks", "focus", "logs", "messages", "codes"):
+    for group in store().all("groups", owner_id=user_id):          # مجموعاته تنحذف معه
+        delete_group_data(group["id"])
+    for table in ("subjects", "tasks", "focus", "logs", "messages", "codes", "members"):
         store().delete(table, user_id=user_id)
     store().delete("users", id=user_id)
 
@@ -1506,6 +1579,235 @@ def delete_task(task_id):
     return redirect(request.referrer or url_for("tasks"))
 
 
+# ---------- مجموعات الدراسة ----------
+def new_group_code():
+    """رمز دعوة جديد من 6 حروف/أرقام ما استخدمته مجموعة ثانية."""
+    taken = {grp["code"] for grp in store().all("groups")}
+    while True:
+        code = "".join(secrets.choice(CODE_CHARS) for _i in range(6))
+        if code not in taken:
+            return code
+
+
+def clean_group_name(value):
+    """اسم المجموعة بعد التنظيف (بدون مسافات زايدة، أقصى 40 حرف)، أو "" إذا فاضي."""
+    return " ".join((value or "").split())[:40]
+
+
+def my_group(group_id):
+    """المجموعة group_id إذا المستخدم الحالي عضو فيها، وإلا 404."""
+    group = store().get("groups", group_id)
+    if group is None or not store().all("members", group_id=group_id, user_id=g.user["id"]):
+        abort(404)
+    return group
+
+
+def delete_group_data(group_id):
+    """يحذف المجموعة وأعضاءها ومهامها."""
+    for table in ("members", "group_tasks"):
+        store().delete(table, group_id=group_id)
+    store().delete("groups", id=group_id)
+
+
+def group_board(group, today):
+    """ترتيب أعضاء المجموعة حسب المهام المنجزة في آخر 7 أيام (ثم دقائق التركيز).
+
+    نعرض أرقام بس، ما نعرض عناوين مهامهم الخاصة.
+    """
+    start = today - timedelta(days=6)
+    board = []
+    for member in store().all("members", group_id=group["id"]):
+        user = store().get("users", member["user_id"])
+        if user is None:
+            continue
+        done = sum(1 for t in store().all("tasks", user_id=user["id"], done=True)
+                   if (m := to_local(t["done_at"])) and start <= m.date() <= today)
+        minutes = sum(f["minutes"] for f in store().all("focus", user_id=user["id"])
+                      if (m := to_local(f["created_at"])) and start <= m.date() <= today)
+        board.append({"name": user["username"], "done": done, "minutes": minutes,
+                      "me": user["id"] == g.user["id"], "owner": user["id"] == group["owner_id"]})
+    board.sort(key=lambda row: (-row["done"], -row["minutes"], row["name"].lower()))
+    return board
+
+
+@app.get("/groups")
+@login_required
+def groups():
+    """صفحة مجموعات الدراسة: مجموعاتي، وإنشاء مجموعة، والانضمام برمز."""
+    mine = []
+    for member in store().all("members", user_id=g.user["id"]):
+        group = store().get("groups", member["group_id"])
+        if group:
+            group_tasks = store().all("group_tasks", group_id=group["id"])
+            mine.append({**group, "members": len(store().all("members", group_id=group["id"])),
+                         "open": sum(1 for t in group_tasks if not t["done"])})
+    return render_template("groups.html", groups=mine)
+
+
+@app.post("/groups/new")
+@login_required
+def create_group():
+    """ينشئ مجموعة جديدة، وصاحبها يصير أول عضو."""
+    name = clean_group_name(request.form.get("name"))
+    if not name:
+        flash(_("اكتب اسم المجموعة."), "error")
+        return redirect(url_for("groups"))
+    if len(store().all("groups", owner_id=g.user["id"])) >= 10:
+        flash(_("وصلت للحد: 10 مجموعات لكل شخص."), "error")
+        return redirect(url_for("groups"))
+    group = store().add("groups", {"name": name, "code": new_group_code(), "owner_id": g.user["id"], "created_at": now_iso()})
+    store().add("members", {"group_id": group["id"], "user_id": g.user["id"], "created_at": now_iso()})
+    log_event("create_group", name)
+    flash(_("انشأت المجموعة! شارك رمز الدعوة {code} مع أخوياك.", code=group["code"]), "success")
+    return redirect(url_for("group_page", group_id=group["id"]))
+
+
+@app.post("/groups/join")
+@login_required
+def join_group():
+    """ينضم لمجموعة برمز الدعوة. الرموز الغلط الكثيرة تنقفل (عشان ما أحد يخمّن الرموز)."""
+    keys = [f"join:{g.user['id']}"]
+    if blocked(keys):
+        flash(_("طلبات كثيرة. انتظر {n} دقائق وجرب مرة ثانية.", n=BLOCK_MINUTES), "error")
+        return redirect(url_for("groups"))
+    code = "".join(request.form.get("code", "").split()).upper()[:12]
+    group = next(iter(store().all("groups", code=code)), None) if code else None
+    if group is None:
+        store().add("attempts", {"key": keys[0], "created_at": now_iso()})
+        flash(_("الرمز غلط. تأكد منه وجرب مرة ثانية."), "error")
+        return redirect(url_for("groups"))
+    if store().all("members", group_id=group["id"], user_id=g.user["id"]):
+        return redirect(url_for("group_page", group_id=group["id"]))
+    if len(store().all("members", group_id=group["id"])) >= GROUP_MAX_MEMBERS:
+        flash(_("المجموعة مليانة ({n} عضو).", n=GROUP_MAX_MEMBERS), "error")
+        return redirect(url_for("groups"))
+    store().add("members", {"group_id": group["id"], "user_id": g.user["id"], "created_at": now_iso()})
+    log_event("join_group", group["name"])
+    flash(_("انضميت لمجموعة «{name}» 🎉", name=group["name"]), "success")
+    return redirect(url_for("group_page", group_id=group["id"]))
+
+
+@app.get("/groups/<int:group_id>")
+@login_required
+def group_page(group_id):
+    """صفحة مجموعة: الترتيب الأسبوعي، والمهام المشتركة، ورمز الدعوة."""
+    group = my_group(group_id)
+    today = local_today()
+    items = sorted(store().all("group_tasks", group_id=group_id),
+                   key=lambda t: (t["done"], t["due_date"] or "9999", t["id"]))
+    for t in items:
+        if t["due_date"]:
+            t["due_label"] = day_label(date.fromisoformat(t["due_date"]), today)
+    return render_template("group.html", group=group, board=group_board(group, today), items=items,
+                           is_owner=group["owner_id"] == g.user["id"], today=today.isoformat())
+
+
+@app.post("/groups/<int:group_id>/tasks")
+@login_required
+def add_group_task(group_id):
+    """يضيف مهمة مشتركة للمجموعة (أي عضو يقدر)."""
+    group = my_group(group_id)
+    title = " ".join(request.form.get("title", "").split())[:120]
+    if not title:
+        flash(_("اكتب عنوان المهمة"), "error")
+    elif len(store().all("group_tasks", group_id=group_id)) >= 200:
+        flash(_("وصلت المجموعة للحد: 200 مهمة. احذف المنجزة."), "error")
+    else:
+        store().add("group_tasks", {"group_id": group_id, "title": title, "due_date": clean_date(request.form.get("due_date")),
+                                    "done": False, "done_by": "", "created_by": g.user["id"], "created_at": now_iso()})
+        log_event("group_task", f"{group['name']} · {title}")
+    return redirect(url_for("group_page", group_id=group_id))
+
+
+@app.post("/groups/<int:group_id>/tasks/<int:task_id>/toggle")
+@login_required
+def toggle_group_task(group_id, task_id):
+    """يعلّم المهمة المشتركة منجزة (ويحفظ مين أنجزها) أو يرجعها."""
+    my_group(group_id)
+    task = store().get("group_tasks", task_id)
+    if task is None or task["group_id"] != group_id:
+        abort(404)
+    done = not task["done"]
+    store().update("group_tasks", task_id, done=done, done_by=g.user["username"] if done else "")
+    return redirect(url_for("group_page", group_id=group_id))
+
+
+@app.post("/groups/<int:group_id>/tasks/<int:task_id>/delete")
+@login_required
+def delete_group_task(group_id, task_id):
+    """يحذف مهمة مشتركة: اللي أضافها أو صاحب المجموعة بس."""
+    group = my_group(group_id)
+    task = store().get("group_tasks", task_id)
+    if task is None or task["group_id"] != group_id:
+        abort(404)
+    if g.user["id"] not in (task["created_by"], group["owner_id"]):
+        abort(403)
+    store().delete("group_tasks", id=task_id)
+    return redirect(url_for("group_page", group_id=group_id))
+
+
+@app.post("/groups/<int:group_id>/leave")
+@login_required
+def leave_group(group_id):
+    """يطلع من المجموعة. إذا صاحبها طلع: تنحذف المجموعة كلها."""
+    group = my_group(group_id)
+    if group["owner_id"] == g.user["id"]:
+        delete_group_data(group_id)
+        log_event("delete_group", group["name"])
+        flash(_("انحذفت المجموعة «{name}».", name=group["name"]), "success")
+    else:
+        store().delete("members", group_id=group_id, user_id=g.user["id"])
+        log_event("leave_group", group["name"])
+        flash(_("طلعت من مجموعة «{name}».", name=group["name"]), "success")
+    return redirect(url_for("groups"))
+
+
+@app.post("/groups/<int:group_id>/code")
+@login_required
+def new_code(group_id):
+    """صاحب المجموعة يغيّر رمز الدعوة (إذا انتشر الرمز القديم)."""
+    group = my_group(group_id)
+    if group["owner_id"] != g.user["id"]:
+        abort(403)
+    store().update("groups", group_id, code=new_group_code())
+    flash(_("تغيّر رمز الدعوة. الرمز القديم ما يشتغل الحين."), "success")
+    return redirect(url_for("group_page", group_id=group_id))
+
+
+# ---------- تطبيق على الجوال (PWA) ----------
+@app.get("/manifest.webmanifest")
+def manifest():
+    """بيانات التطبيق: الاسم والأيقونة والألوان، عشان الجوال يقدر «يثبّت» الموقع كتطبيق."""
+    icon = url_for("static", filename="img/logo-512.png")
+    data = {
+        "name": "StudyFlow", "short_name": "StudyFlow", "lang": g.lang, "dir": "rtl" if g.lang == "ar" else "ltr",
+        "description": _("نظّم يومك، وتابع إنجازك."),
+        "start_url": "/?source=app", "scope": "/", "display": "standalone",
+        "background_color": "#F6F7FB", "theme_color": "#0FA97A",
+        "icons": [{"src": icon, "sizes": "512x512", "type": "image/png", "purpose": "any"},
+                  {"src": icon, "sizes": "512x512", "type": "image/png", "purpose": "maskable"}],
+        "shortcuts": [{"name": _("المهام"), "url": "/tasks"}, {"name": _("مؤقت التركيز"), "url": "/focus"},
+                      {"name": _("الجدول"), "url": "/schedule"}],
+    }
+    return Response(json.dumps(data, ensure_ascii=False), mimetype="application/manifest+json")
+
+
+@app.get("/sw.js")
+def service_worker():
+    """ملف service worker لازم يكون في أول الموقع (/) عشان يشتغل على كل الصفحات."""
+    response = app.view_functions["static"](filename="js/sw.js")
+    response.headers["Content-Type"] = "text/javascript; charset=utf-8"
+    response.headers["Cache-Control"] = "no-cache"
+    response.headers["Service-Worker-Allowed"] = "/"
+    return response
+
+
+@app.get("/offline")
+def offline():
+    """الصفحة اللي تطلع إذا النت مقطوع (يحفظها الـ service worker)."""
+    return render_template("offline.html")
+
+
 # ---------- صفحات التذييل ----------
 @app.get("/guide")
 def guide():
@@ -1727,8 +2029,13 @@ def admin(token=None):
         + _("الأحداث في آخر 14 يومًا: {n}", n=sum(c["count"] for c in chart)) + "\n"
         + _("رسائل التواصل: {n}", n=len(messages))
     )
+    all_users = []
+    for u in reversed(users):
+        created = to_local(u["created_at"])
+        all_users.append({**u, "tasks": task_counts.get(u["id"], 0),
+                          "joined": f"{day_label(created.date(), today)}" if created else ""})
     return render_template(
-        "admin.html", kpis=kpis, chart=chart, actions=actions, top_users=top_users,
+        "admin.html", kpis=kpis, chart=chart, actions=actions, top_users=top_users, all_users=all_users,
         rows=rows, total_rows=len(filtered), show_all=show_all, inbox=inbox, summary_text=summary_text,
         usernames=sorted(per_user), action_names={k: _(v[0]) for k, v in ACTIONS.items()},
         f_user=f_user, f_action=f_action, mail_status=mail_status,
@@ -1752,6 +2059,30 @@ def admin_logs_csv(token=None):
     data = "﻿" + out.getvalue()  # BOM حتى يفتحه Excel بالعربي صحيح
     return Response(data, mimetype="text/csv",
                     headers={"Content-Disposition": "attachment; filename=studyflow-logs.csv"})
+
+
+@app.post("/admin/users/<int:user_id>/<action>")
+def admin_user_action(user_id, action):
+    """المشرف يوقف حساب أو يرجّعه أو يحذفه. بدون دخول المشرف: 404."""
+    if not session.get("admin_ok"):
+        abort(404)
+    user = store().get("users", user_id)
+    if user is None or action not in ("disable", "enable", "delete"):
+        abort(404)
+    if action == "delete":
+        if request.form.get("confirm", "").strip() != user["username"]:
+            flash(_("اكتب اسم المستخدم بالضبط عشان تأكد الحذف."), "error")
+            return redirect(url_for("admin") + "#users-all")
+        delete_user_data(user_id)
+        log_event("admin_delete_user", user["username"], user={"id": 0, "username": ""})
+        flash(_("انحذف حساب {name}.", name=user["username"]), "success")
+    else:
+        store().update("users", user_id, disabled=action == "disable")
+        log_event("admin_disable_user" if action == "disable" else "admin_enable_user", user["username"],
+                  user={"id": 0, "username": ""})
+        flash(_("انوقف حساب {name}.", name=user["username"]) if action == "disable"
+              else _("رجع حساب {name} يشتغل.", name=user["username"]), "success")
+    return redirect(url_for("admin") + "#users-all")
 
 
 @app.after_request

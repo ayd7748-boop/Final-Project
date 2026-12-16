@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ _('بدون إنترنت') }}{% endblock %}
+
+{% block content %}
+<div class="error-page">
+  <h1>📡 {{ _('بدون إنترنت') }}</h1>
+  <p class="muted">{{ _('الظاهر النت مقطوع. أول ما يرجع، حدّث الصفحة وتكمل من حيث وقفت.') }}</p>
+  <a class="btn btn-primary" href="{{ url_for('dashboard') }}">{{ _('حدّث الصفحة') }}</a>
+</div>
+{% endblock %}

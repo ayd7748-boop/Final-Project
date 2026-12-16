@@ -42,6 +42,8 @@
       <span>{{ _('تذكير قبل المهمة بـ {n} دقيقة', n=remind_minutes) }}</span></label>
     <label class="check-row"><input type="checkbox" name="notify_summary" value="1" {{ 'checked' if g.user.notify_summary }}>
       <span>{{ _('ملخص الصبح الساعة 7 (مهام اليوم والمتأخرة)') }}</span></label>
+    <label class="check-row"><input type="checkbox" name="notify_weekly" value="1" {{ 'checked' if g.user.notify_weekly }}>
+      <span>{{ _('تقرير أسبوعي كل جمعة (إنجازك وتركيزك)') }}</span></label>
     <p class="muted small">{{ _('تنبيهات الحماية واسترجاع كلمة المرور توصلك دايمًا.') }}</p>
     <button class="btn btn-primary" type="submit">{{ _('حفظ التنبيهات') }}</button>
   </form>

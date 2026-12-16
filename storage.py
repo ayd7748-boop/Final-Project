@@ -20,6 +20,8 @@ TABLES = {
         "id": int, "username": str, "password_hash": str, "created_at": str,
         "email": str, "email_verified": bool, "lang": str,        # الإيميل ولغة الإيميلات
         "notify_reminders": bool, "notify_summary": bool, "summary_sent": str,   # التنبيهات
+        "notify_weekly": bool, "weekly_sent": str,                 # التقرير الأسبوعي
+        "disabled": bool,                                          # المشرف أوقف الحساب
     },
     "subjects": {"id": int, "user_id": int, "name": str, "color": str, "group": str, "created_at": str},
     "tasks": {
@@ -40,6 +42,13 @@ TABLES = {
     # رموز التحقق من الإيميل وروابط استرجاع كلمة المرور (نحفظ بصمتها بس، مو الرمز نفسه)
     "codes": {"id": int, "user_id": int, "purpose": str, "code_hash": str, "created_at": str, "tries": int},
     "settings": {"id": int, "key": str, "value": str},
+    # مجموعات الدراسة: مجموعة + أعضاؤها + مهامها المشتركة
+    "groups": {"id": int, "name": str, "code": str, "owner_id": int, "created_at": str},
+    "members": {"id": int, "group_id": int, "user_id": int, "created_at": str},
+    "group_tasks": {
+        "id": int, "group_id": int, "title": str, "due_date": str, "done": bool,
+        "done_by": str, "created_by": int, "created_at": str,
+    },
 }
 
 

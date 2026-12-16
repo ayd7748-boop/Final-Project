@@ -1,0 +1,90 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ group.name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <p class="muted"><a class="link" href="{{ url_for('groups') }}">← {{ _('مجموعات الدراسة') }}</a></p>
+    <h1>{{ group.name }}</h1>
+  </div>
+  <div class="head-actions invite">
+    <span class="muted">{{ _('رمز الدعوة') }}</span>
+    <code class="invite-code" id="invite-code" dir="ltr">{{ group.code }}</code>
+    <button class="btn btn-ghost" type="button" data-copy="#invite-code">{{ _('نسخ') }}</button>
+    {% if is_owner %}
+      <form method="post" action="{{ url_for('new_code', group_id=group.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-ghost" type="submit" title="{{ _('غيّر رمز الدعوة') }}">↻</button>
+      </form>
+    {% endif %}
+  </div>
+</header>
+
+<div class="split">
+  <section aria-labelledby="gtasks-h">
+    <h2 id="gtasks-h" class="panel-title">📋 {{ _('المهام المشتركة') }}</h2>
+    <form class="inline-form js-validate-form" method="post" action="{{ url_for('add_group_task', group_id=group.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field grow">
+        <label for="gt-title">{{ _('عنوان المهمة') }}</label>
+        <input id="gt-title" name="title" type="text" maxlength="120" required placeholder="{{ _('مثال: نحل تمارين الفصل 3') }}">
+      </div>
+      <div class="field">
+        <label for="gt-date">{{ _('التاريخ') }}</label>
+        <input id="gt-date" name="due_date" type="date">
+      </div>
+      <button class="btn btn-primary" type="submit">{{ _('إضافة') }}</button>
+    </form>
+    {% if items %}
+      <ul class="task-list">
+        {% for t in items %}
+          <li class="task{{ ' is-done' if t.done }}">
+            <form method="post" action="{{ url_for('toggle_group_task', group_id=group.id, task_id=t.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="check" type="submit" aria-pressed="{{ 'true' if t.done else 'false' }}"
+                      aria-label="{{ _('تبديل حالة المهمة: {title}', title=t.title) }}"></button>
+            </form>
+            <div class="task-body">
+              <span class="task-title">{{ t.title }}</span>
+              <span class="task-meta">
+                {% if t.due_date %}<span class="{{ 'late' if not t.done and t.due_date < today }}">📅 {{ t.due_label }}</span>{% endif %}
+                {% if t.done %}<span>✓ {{ _('أنجزها {name}', name=t.done_by) }}</span>{% endif %}
+              </span>
+            </div>
+            {% if t.created_by == g.user.id or is_owner %}
+              <form method="post" action="{{ url_for('delete_group_task', group_id=group.id, task_id=t.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="icon-btn" type="submit" aria-label="{{ _('حذف المهمة: {title}', title=t.title) }}">✕</button>
+              </form>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="empty">{{ _('ما فيه مهام مشتركة. أضف أول وحدة!') }}</p>
+    {% endif %}
+  </section>
+
+  <aside aria-labelledby="board-h">
+    <section class="panel">
+      <h2 id="board-h" class="panel-title">🏆 {{ _('ترتيب هالأسبوع') }}</h2>
+      <ol class="board">
+        {% for row in board %}
+          <li class="{{ 'is-me' if row.me }}">
+            <span class="board-rank">{{ ['🥇', '🥈', '🥉'][loop.index0] if loop.index0 < 3 else loop.index }}</span>
+            <span class="board-name">{{ row.name }}{% if row.owner %} <small class="muted">({{ _('المنشئ') }})</small>{% endif %}</span>
+            <span class="board-stats">{{ _('{n} مهام', n=row.done) }} · {{ count_label(row.minutes, 'minute') }}</span>
+          </li>
+        {% endfor %}
+      </ol>
+      <p class="muted small">{{ _('المهام المنجزة ودقائق التركيز في آخر 7 أيام.') }}</p>
+    </section>
+    <form method="post" action="{{ url_for('leave_group', group_id=group.id) }}"
+          data-confirm="{{ _('أكيد؟ المجموعة بتنحذف لكل الأعضاء.') if is_owner else _('أكيد تبي تطلع من المجموعة؟') }}" class="js-delete-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-danger btn-block" type="submit">{{ _('احذف المجموعة') if is_owner else _('اطلع من المجموعة') }}</button>
+    </form>
+  </aside>
+</div>
+{% endblock %}

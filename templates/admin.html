@@ -71,6 +71,40 @@
   {% endif %}
 </section>
 
+<section class="panel" aria-labelledby="users-all-h" id="users-all">
+  <h2 id="users-all-h" class="panel-title">{{ _('كل المستخدمين') }} <span class="muted">({{ all_users|length }})</span></h2>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>{{ _('المستخدم') }}</th><th>{{ _('الإيميل') }}</th><th>{{ _('انضم') }}</th><th>{{ _('المهام') }}</th><th>{{ _('الحالة') }}</th><th>{{ _('إجراء') }}</th></tr></thead>
+      <tbody>
+        {% for u in all_users %}
+          <tr>
+            <td><a class="link" href="{{ url_for('admin', user=u.username) }}">{{ u.username }}</a></td>
+            <td dir="ltr" class="muted">{{ u.email or '—' }}{% if u.email and not u.email_verified %} ⏳{% endif %}</td>
+            <td class="muted">{{ u.joined }}</td>
+            <td>{{ u.tasks }}</td>
+            <td>{% if u.disabled %}<span class="badge badge-warn">{{ _('موقوف') }}</span>{% else %}<span class="badge">{{ _('نشط') }}</span>{% endif %}</td>
+            <td class="admin-actions">
+              <form method="post" action="{{ url_for('admin_user_action', user_id=u.id, action='enable' if u.disabled else 'disable') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="btn btn-ghost btn-sm" type="submit">{{ _('رجّع الحساب') if u.disabled else _('أوقف') }}</button>
+              </form>
+              <details class="admin-delete">
+                <summary class="btn btn-ghost btn-sm">{{ _('حذف') }}</summary>
+                <form method="post" action="{{ url_for('admin_user_action', user_id=u.id, action='delete') }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input name="confirm" type="text" required autocomplete="off" placeholder="{{ u.username }}" aria-label="{{ _('اكتب اسم المستخدم للتأكيد') }}">
+                  <button class="btn btn-danger btn-sm" type="submit">{{ _('احذف نهائيًا') }}</button>
+                </form>
+              </details>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
 <section class="panel" aria-labelledby="log-h" id="log">
   <div class="section-head">
     <h2 id="log-h" class="panel-title">{{ _('كل السجلات') }} <span class="muted">({{ total_rows }})</span></h2>

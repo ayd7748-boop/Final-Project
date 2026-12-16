@@ -1143,3 +1143,35 @@ input, select, textarea { background: var(--surface); color: var(--ink); }
 .link-btn { background: none; border: 0; color: var(--muted); text-decoration: underline; cursor: pointer; font: inherit; min-height: 0; padding: 0; }
 .account-form .check-row { margin: 6px 0; }
 .auth-narrow .auth-card > form:not(.auth-switch) { display: grid; gap: 14px; }
+
+/* ---------- مجموعات الدراسة ---------- */
+.group-cards { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.group-card { display: flex; align-items: center; gap: 12px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); color: inherit; text-decoration: none; transition: border-color .15s, transform .15s; }
+.group-card:hover { border-color: var(--flow); transform: translateY(-2px); }
+.group-avatar { flex: none; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font-weight: 600; font-size: 1.2rem; background: #e6f8f0; color: var(--flow-dk); }
+.group-info { display: grid; gap: 2px; min-width: 0; }
+.group-info b { overflow-wrap: anywhere; }
+.invite { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.invite form { display: inline; }
+.invite-code { font-size: 1.2rem; letter-spacing: .2em; padding: 6px 12px; border-radius: 10px; background: var(--surface); border: 1px dashed var(--flow); }
+.board { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 4px; }
+.board li { display: grid; grid-template-columns: 32px 1fr; gap: 2px 8px; padding: 8px; border-radius: 10px; }
+.board li.is-me { background: #e6f8f0; }
+.board-rank { grid-row: span 2; font-size: 1.2rem; text-align: center; align-self: center; }
+.board-name { font-weight: 600; overflow-wrap: anywhere; }
+.board-stats { font-size: .85rem; color: var(--muted); }
+.task-meta .late { color: var(--danger); }
+.split > aside { display: grid; gap: 12px; align-content: start; }
+
+/* ---------- لوحة المشرف: المستخدمين ---------- */
+.admin-actions { display: flex; gap: 6px; align-items: flex-start; flex-wrap: wrap; }
+.admin-actions form { display: inline; }
+.admin-delete summary { list-style: none; }
+.admin-delete summary::-webkit-details-marker { display: none; }
+.admin-delete form { display: flex; gap: 6px; margin-top: 6px; }
+.admin-delete input { min-height: 36px; width: 140px; }
+
+:root[data-theme="dark"] .group-avatar, :root[data-theme="dark"] .board li.is-me { background: rgba(15, 169, 122, .16); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .group-avatar, :root:not([data-theme="light"]) .board li.is-me { background: rgba(15, 169, 122, .16); }
+}

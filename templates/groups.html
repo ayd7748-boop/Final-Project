@@ -1,0 +1,56 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ _('مجموعات الدراسة') }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>{{ _('مجموعات الدراسة') }}</h1>
+    <p class="muted">{{ _('ذاكر مع أخوياك: مهام مشتركة، وترتيب أسبوعي يشجعكم. مهامك الخاصة تبقى خاصة.') }}</p>
+  </div>
+</header>
+
+<div class="split split-even">
+  <form class="panel account-form js-validate-form" method="post" action="{{ url_for('create_group') }}" aria-labelledby="new-h">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <h2 id="new-h" class="panel-title">➕ {{ _('مجموعة جديدة') }}</h2>
+    <div class="field">
+      <label for="group-name">{{ _('اسم المجموعة') }}</label>
+      <input id="group-name" name="name" type="text" maxlength="40" required placeholder="{{ _('مثال: شلة الفيزياء') }}">
+    </div>
+    <button class="btn btn-primary" type="submit">{{ _('أنشئ المجموعة') }}</button>
+  </form>
+
+  <form class="panel account-form js-validate-form" method="post" action="{{ url_for('join_group') }}" aria-labelledby="join-h">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <h2 id="join-h" class="panel-title">🔑 {{ _('انضم برمز') }}</h2>
+    <div class="field">
+      <label for="join-code">{{ _('رمز الدعوة') }}</label>
+      <input id="join-code" name="code" class="code-input" type="text" maxlength="8" required autocomplete="off"
+             autocapitalize="characters" spellcheck="false" dir="ltr" placeholder="ABC123">
+    </div>
+    <button class="btn btn-primary" type="submit">{{ _('انضم') }}</button>
+  </form>
+</div>
+
+<section aria-labelledby="mine-h">
+  <h2 id="mine-h" class="panel-title">{{ _('مجموعاتي') }}</h2>
+  {% if groups %}
+    <ul class="group-cards">
+      {% for grp in groups %}
+        <li>
+          <a class="group-card" href="{{ url_for('group_page', group_id=grp.id) }}">
+            <span class="group-avatar" aria-hidden="true">{{ grp.name[:1] }}</span>
+            <span class="group-info">
+              <b>{{ grp.name }}</b>
+              <span class="muted">{{ _('{n} أعضاء', n=grp.members) }} · {{ _('{n} مهام مفتوحة', n=grp.open) }}</span>
+            </span>
+          </a>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="empty">{{ _('ما عندك مجموعات للحين. أنشئ وحدة وأرسل الرمز لأخوياك، أو انضم برمز وصلك.') }}</p>
+  {% endif %}
+</section>
+{% endblock %}
