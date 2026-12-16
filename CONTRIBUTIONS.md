@@ -55,3 +55,9 @@ python mock_app.py
 | `templates/base.html` و`subjects.html` وغيرها | تغيير «المواد» إلى «التصنيفات»، والتذييل، والحساب في القائمة |
 | `static/css/style.css` و`static/js/main.js` | تنسيق الصفحات الجديدة، وحماية CSRF، والفرز التلقائي، ونسخ الملخص |
 | `static/img/` | لوجو الفريق |
+| `i18n.py` و`translations_en.py` | الموقع بلغتين (عربي/English) وزر تغيير اللغة |
+| `app.py` و`templates/schedule.html` و`templates/focus.html` | وقت ومدة للمهام، جدول الأسبوع، مؤقت التركيز |
+| `assistant.py` و`templates/assistant.html` | المساعد الذكي (Python فقط): الاقتراح، خطة اليوم، الملاحظات، المحادثة |
+| `templates/landing.html` و`static/js/landing.js` | صفحة التعريف ثلاثية الأبعاد (Three.js) |
+| `mailer.py` | إرسال رسائل «تواصل معنا» للإيميل |
+| `test_app.py` | اختبارات لكل الإضافات أعلاه، وdocstring لكل دالة |
