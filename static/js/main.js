@@ -183,6 +183,8 @@ function showToast(text, ms = 8000) {
   setTimeout(() => { p.classList.add('hide'); setTimeout(() => p.remove(), 300); }, ms);
 }
 
+// شرح محمد: عندما يضغط المستخدم على الدائرة، نرسل الطلب للخادم عن طريق fetch بدون تحديث الصفحة،
+// ثم نغير شكل المهمة مباشرة. وإذا فشل الطلب، نرسل النموذج بالطريقة العادية.
 async function toggleTask(form) {
   const task = form.closest('.task');
   try {
