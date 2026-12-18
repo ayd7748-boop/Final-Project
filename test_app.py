@@ -612,7 +612,9 @@ def test_full_flow():
     with c.session_transaction() as sess:
         sess["csrf"] = "t"
     r = c.post(f"/tasks/{tasks[0]['id']}/toggle", headers={"X-Requested-With": "fetch", "X-CSRF-Token": "t"})
-    assert r.get_json() == {"ok": True, "done": True, "repeated": False, "badges": ["✅ أول خطوة"]}   # أول شارة
+    data = r.get_json()
+    assert {k: data[k] for k in ("ok", "done", "repeated")} == {"ok": True, "done": True, "repeated": False}
+    assert "✅ أول خطوة" in data["badges"]          # أول شارة (وممكن معها 🌅 أو 🦉 حسب الساعة)
     assert store.get("tasks", tasks[0]["id"])["done_at"] != ""
 
     for page in ["/", "/subjects", "/subjects?group=عمل&sort=progress", "/tasks", "/history", "/history?tab=done",
