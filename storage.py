@@ -343,8 +343,9 @@ class D1Store:
         sql, params = self._where(table, where)
         rows = self._query(f"DELETE FROM sf_records WHERE {sql} RETURNING id", params)
         return len(rows)
-
-
+        
+# شرح عائض: هذه الدالة تختار مكان حفظ البيانات.
+# على Cloudflare نحفظ في D1، وإذا وُجد رابط قاعدة بيانات نستخدمه، وإلا نحفظ في ملفات CSV.
 def open_store(cloudflare_env=None):
     """يختار طريقة الحفظ حسب البيئة.
 
