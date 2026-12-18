@@ -16,7 +16,7 @@ app.py — تطبيق StudyFlow الحقيقي (Flask).
 التشغيل على الجهاز:
     pip install -r requirements.txt
     python app.py
-البيانات تُحفظ في ملفات CSV داخل data/ ، وعلى Vercel في قاعدة Neon (انظر storage.py).
+البيانات تُحفظ في ملفات CSV داخل data/ على الجهاز، وعلى Cloudflare في قاعدة D1 (انظر storage.py).
 """
 import contextlib
 import csv
@@ -2110,11 +2110,15 @@ TEAM = [
 
 
 def team_photo(slug):
-    """مسار صورة العضو داخل static إذا وُجدت (jpg أو png أو webp)، وإلا None."""
-    folder = os.path.join(app.static_folder, "img", "team")
+    """مسار صورة العضو داخل static إذا وُجدت (jpg أو png أو webp)، وإلا None.
+
+    على Cloudflare ما فيه ملفات، فنشيك على قائمة الملفات المحفوظة داخل الكود (STATIC_FILES).
+    """
+    embedded = app.config.get("STATIC_FILES")
     for ext in ("jpg", "jpeg", "png", "webp"):
-        if os.path.exists(os.path.join(folder, f"{slug}.{ext}")):
-            return f"img/team/{slug}.{ext}"
+        path = f"img/team/{slug}.{ext}"
+        if path in embedded if embedded is not None else os.path.exists(os.path.join(app.static_folder, path)):
+            return path
     return None
 
 

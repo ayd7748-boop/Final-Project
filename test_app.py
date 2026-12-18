@@ -207,8 +207,9 @@ def test_helpers():
     assert normalize("tasks", {})["duration"] == 0                   # حدّي: صف فاضي
     assert raises(normalize, "جدول_مو_موجود", {})
     assert matches({"a": 1}, {}) and not matches({}, {"a": 1})
-    # team_photo: ما فيه صور في المشروع حاليًا
-    assert studyflow.team_photo("ayed") is None and studyflow.team_photo("") is None
+    # team_photo: صورة موجودة، وعضو بدون صورة، واسم فاضي
+    assert studyflow.team_photo("mohammed") == "img/team/mohammed.jpg"
+    assert studyflow.team_photo("rawaf") is None and studyflow.team_photo("") is None
 
     with studyflow.app.test_request_context("/x?next=/tasks", headers={"X-Requested-With": "fetch"}):
         assert studyflow.is_ajax()
@@ -1124,6 +1125,16 @@ def test_more_features():
     assert post(boss, f"/admin/users/{nomail['id']}/reset", next="https://evil.com").headers["Location"].endswith("/admin/users")
     post(boss, "/logout")
     assert boss.get("/admin").status_code == 404                              # بعد الخروج: ما فيه لوحة
+
+    # صور الفريق: من المجلد على الجهاز، ومن قائمة الملفات على Cloudflare
+    assert studyflow.team_photo("ayed") == "img/team/ayed.jpg"
+    assert studyflow.team_photo("nobody") is None
+    studyflow.app.config["STATIC_FILES"] = {"img/team/rawaf.png"}
+    try:
+        assert studyflow.team_photo("rawaf") == "img/team/rawaf.png" and studyflow.team_photo("ayed") is None
+    finally:
+        del studyflow.app.config["STATIC_FILES"]
+    assert 'src="/static/img/team/mohammed.jpg"' in client_with_csrf().get("/developers").get_data(as_text=True)
 
     # التطبيق (PWA)
     c = client_with_csrf()

@@ -27,6 +27,7 @@ app.config["SESSION_COOKIE_SECURE"] = True          # Cloudflare دايمًا ht
 
 # نفك ترميز الملفات مرة وحدة وقت التحميل (Cloudflare يحفظ هالحالة وقت النشر)، مو مع كل طلب
 FILES = {path: (kind, base64.b64decode(data)) for path, (kind, data) in STATIC.items()}
+app.config["STATIC_FILES"] = set(FILES)              # عشان صفحة المطورين تعرف أي صور موجودة
 
 
 def serve_static(filename):
