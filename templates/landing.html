@@ -3,7 +3,6 @@
 {% block title %}{{ _('نظّم يومك، وادخل في الـ Flow') }}{% endblock %}
 {% block meta %}<meta name="description" content="{{ _('StudyFlow: رتّب مهامك، خطّط أسبوعك بالساعة، وركّز بمؤقت بومودورو. مجاني.') }}">{% endblock %}
 {% block body_class %}landing-page{% endblock %}
-{% block theme_attr %} data-theme="light"{% endblock %}{# صفحة 3D تصميمها فاتح دايمًا #}
 
 {% block head %}
 <script type="importmap">
@@ -32,6 +31,11 @@
   </a>
   <nav class="landing-actions" aria-label="{{ _('الحساب') }}">
     {{ lang_switch }}
+    {% set dark_now = theme == 'dark' %}
+    <a class="theme-icon" href="{{ url_for('set_theme', mode='light' if dark_now else 'dark', next=request.full_path.rstrip('?')) }}"
+       title="{{ _('الوضع الفاتح') if dark_now else _('الوضع الداكن') }}" aria-label="{{ _('الوضع الفاتح') if dark_now else _('الوضع الداكن') }}">
+      <span class="ti-dark" aria-hidden="true">🌙</span><span class="ti-light" aria-hidden="true">☀️</span>
+    </a>
     <a class="btn btn-ghost btn-sm" href="{{ url_for('login') }}">{{ _('تسجيل الدخول') }}</a>
     <a class="btn btn-primary btn-sm" href="{{ url_for('register') }}">{{ _('ابدأ مجانًا') }}</a>
   </nav>

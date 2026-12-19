@@ -967,7 +967,7 @@ body.landing-page { display: block; overflow-x: hidden; }
 /* هالة بلون الورق خلف النص، عشان يبقى مقروء لو مرت بطاقة وراه */
 .chapter-copy::before {
   content: ""; position: absolute; inset: -60px -80px; z-index: -1; pointer-events: none;
-  background: radial-gradient(closest-side, rgba(244, 246, 250, .92), rgba(244, 246, 250, .6) 60%, transparent);
+  background: radial-gradient(closest-side, rgba(var(--halo), .92), rgba(var(--halo), .6) 60%, transparent);
 }
 .eyebrow {
   font-size: .85rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--flow-dk);
@@ -978,7 +978,7 @@ body.landing-page { display: block; overflow-x: hidden; }
 .hero-cta { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
 .chapter-num {
   font-size: clamp(5rem, 14vw, 10rem); font-weight: 600; line-height: .9; margin-bottom: -10px;
-  color: transparent; -webkit-text-stroke: 2px rgba(23, 32, 51, .18); direction: ltr;
+  color: transparent; -webkit-text-stroke: 2px var(--num-stroke); direction: ltr;
 }
 .chapter-title { font-size: clamp(2rem, 4.6vw, 3.6rem); line-height: 1.2; }
 .chapter-final { min-height: 100vh; }
@@ -986,7 +986,7 @@ body.landing-page { display: block; overflow-x: hidden; }
 .chapter-final .hero-cta { justify-content: center; }
 .feature-pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 18px; }
 .feature-pills li {
-  padding: 6px 14px; border-radius: 999px; background: rgba(255, 255, 255, .8); border: 1px solid var(--line); font-size: .9rem;
+  padding: 6px 14px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); font-size: .9rem;
 }
 .scroll-hint {
   position: absolute; bottom: 28px; inset-inline-start: 50%; transform: translateX(-50%);
@@ -1008,8 +1008,8 @@ body.landing-page { display: block; overflow-x: hidden; }
   /* على الجوال: النص فوق المشهد، مع خلفية خفيفة عشان يقرأ بسهولة */
   .chapter { align-items: end; min-height: 100vh; min-height: 100svh; padding-bottom: 5vh; }
   .chapter-copy {
-    background: rgba(244, 246, 250, .82); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-    padding: 18px 20px; border-radius: 16px; border: 1px solid rgba(220, 226, 236, .8);
+    background: rgba(var(--halo), .82); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    padding: 18px 20px; border-radius: 16px; border: 1px solid var(--line);
   }
   .chapter-hero { align-items: end; padding-bottom: 10vh; }
   .scroll-hint { display: none; }
@@ -1217,3 +1217,23 @@ input, select, textarea { background: var(--surface); color: var(--ink); }
 .admin-delete-form { display: flex !important; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
 .admin-delete-form input { min-height: 36px; flex: 1; min-width: 0; }
 #bulk-lines { width: 100%; font-family: ui-monospace, monospace; }
+
+
+/* ---------- صفحة التعريف: الوضع الداكن ---------- */
+:root { --halo: 244, 246, 250; --num-stroke: rgba(23, 32, 51, .18); }
+:root[data-theme="dark"] { --halo: 14, 20, 32; --num-stroke: rgba(232, 237, 245, .16); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --halo: 14, 20, 32; --num-stroke: rgba(232, 237, 245, .16); } }
+.theme-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line);
+  background: var(--surface); text-decoration: none; font-size: 1.1rem; }
+.theme-icon:hover { border-color: var(--flow); }
+.theme-icon .ti-light { display: none; }
+:root[data-theme="dark"] .theme-icon .ti-light { display: inline; }
+:root[data-theme="dark"] .theme-icon .ti-dark { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .theme-icon .ti-light { display: inline; }
+  :root:not([data-theme]) .theme-icon .ti-dark { display: none; }
+}
+:root[data-theme="dark"] .landing-page .mark { background: linear-gradient(transparent 58%, rgba(255, 212, 59, .38) 58%, rgba(255, 212, 59, .38) 90%, transparent 90%); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .landing-page .mark { background: linear-gradient(transparent 58%, rgba(255, 212, 59, .38) 58%, rgba(255, 212, 59, .38) 90%, transparent 90%); }
+}

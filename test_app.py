@@ -765,7 +765,12 @@ def test_new_features():
     r = c.get("/theme/dark?next=/tasks")
     assert r.status_code == 302 and "theme=dark" in r.headers["Set-Cookie"]
     assert 'data-theme="dark"' in c.get("/tasks").get_data(as_text=True)
-    assert 'data-theme="light"' in client_with_csrf().get("/").get_data(as_text=True)      # صفحة 3D فاتحة دايمًا
+    visitor = client_with_csrf()
+    landing = visitor.get("/").get_data(as_text=True)
+    assert 'data-theme' not in landing.split(">")[0] and 'class="theme-icon"' in landing     # صفحة 3D تتبع الجهاز، وفيها زر
+    visitor.get("/theme/dark?next=/")
+    assert 'data-theme="dark"' in visitor.get("/").get_data(as_text=True)                   # وتصير داكنة لو اختارها
+    assert "/theme/light" in visitor.get("/").get_data(as_text=True)                         # والزر يرجعها فاتحة
     c.get("/theme/auto")
     assert 'data-theme' not in c.get("/tasks").get_data(as_text=True).split(">")[0]
     assert c.get("/theme/purple").status_code == 404

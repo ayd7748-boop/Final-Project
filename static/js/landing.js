@@ -19,9 +19,16 @@ const rtl = document.documentElement.dir === 'rtl';
 const side = rtl ? -1 : 1; // المشهد يكون في الجهة المقابلة للنص
 const STAGE = side * 2.6;   // مركز «المسرح» اللي تصير فيه الحركة، بعيد عن النص
 
-/* ---------- الألوان (نفس ألوان الموقع) ---------- */
-const PAPER = 0xf4f6fa;
-const INK = '#172033';
+/* ---------- الألوان (نفس ألوان الموقع، ونسخة ليلية للوضع الداكن) ---------- */
+const themeAttr = document.documentElement.dataset.theme;
+const DARK = themeAttr === 'dark' || (!themeAttr && window.matchMedia('(prefers-color-scheme: dark)').matches);
+const C = DARK
+  ? { paper: 0x0e1420, card: '#1c2638', cardLine: '#2f3b55', text: '#e8edf5', lines: '#3d4a66', ring: '#8a96ad',
+      edge: 0x26324a, track: 0x2a3550, grid1: 0x243049, grid2: 0x1a2336, sky: 0x8090b0, ground: 0x0e1420, light: 1.4 }
+  : { paper: 0xf4f6fa, card: '#ffffff', cardLine: '#DCE2EC', text: '#172033', lines: '#C5CCD8', ring: '#5A667A',
+      edge: 0xe7ebf2, track: 0xdce2ec, grid1: 0xd5dbe6, grid2: 0xe3e8f0, sky: 0xffffff, ground: 0xdfe6f2, light: 2.2 };
+const PAPER = C.paper;
+const INK = C.text;
 const MARK = '#FFE066';
 const FLOW = 0x0ca678;
 const TAGS = ['#0CA678', '#3B5BDB', '#C2255C', '#F08C00'];
@@ -51,11 +58,11 @@ function cardTexture(color, done) {
   c.height = 200;
   const g = c.getContext('2d');
   const r = 22;
-  g.fillStyle = '#ffffff';
+  g.fillStyle = C.card;
   g.beginPath();
   g.roundRect(4, 4, 312, 192, r);
   g.fill();
-  g.strokeStyle = '#DCE2EC';
+  g.strokeStyle = C.cardLine;
   g.lineWidth = 4;
   g.stroke();
   // شريط لون التصنيف
@@ -66,7 +73,7 @@ function cardTexture(color, done) {
   // دائرة الإنجاز
   const cx = rtl ? 252 : 68;
   g.lineWidth = 6;
-  g.strokeStyle = done ? '#0CA678' : '#5A667A';
+  g.strokeStyle = done ? '#0CA678' : C.ring;
   g.fillStyle = '#0CA678';
   g.beginPath();
   g.arc(cx, 62, 20, 0, Math.PI * 2);
@@ -88,7 +95,7 @@ function cardTexture(color, done) {
   }
   g.fillStyle = INK;
   g.fillRect(x0, 56, 170, 14);
-  g.fillStyle = '#C5CCD8';
+  g.fillStyle = C.lines;
   g.fillRect(x0, 108, 200, 10);
   g.fillRect(x0, 134, 140, 10);
   g.fillStyle = color;
@@ -199,14 +206,14 @@ function start() {
   scene.fog = new THREE.Fog(PAPER, 10, 24);
   const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 60);
 
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xdfe6f2, 2.2));
+  scene.add(new THREE.HemisphereLight(C.sky, C.ground, C.light));
   const sun = new THREE.DirectionalLight(0xffffff, 1.6);
   sun.position.set(-4, 6, 8);
   scene.add(sun);
 
   /* البطاقات */
   const geometry = new THREE.BoxGeometry(1.6, 1, 0.035);
-  const edge = new THREE.MeshStandardMaterial({ color: 0xe7ebf2, roughness: 0.9 });
+  const edge = new THREE.MeshStandardMaterial({ color: C.edge, roughness: 0.9 });
   const faces = TAGS.map((color) => [cardTexture(color, false), cardTexture(color, true)]);
   const states = buildStates(COUNT);
   const cards = [];
@@ -228,7 +235,7 @@ function start() {
   const focusGroup = new THREE.Group();
   const ringTrack = new THREE.Mesh(
     new THREE.TorusGeometry(2.2, 0.09, 24, 160),
-    new THREE.MeshStandardMaterial({ color: 0xdce2ec, roughness: 0.5 }),
+    new THREE.MeshStandardMaterial({ color: C.track, roughness: 0.5 }),
   );
   const ringFill = new THREE.Mesh(
     new THREE.TorusGeometry(2.2, 0.13, 24, 160, Math.PI * 2),
@@ -248,7 +255,7 @@ function start() {
   const barGroup = new THREE.Group();
   const barTrack = new THREE.Mesh(
     new THREE.BoxGeometry(8.2, 0.22, 0.12),
-    new THREE.MeshStandardMaterial({ color: 0xe3e8f0, roughness: 0.8 }),
+    new THREE.MeshStandardMaterial({ color: C.track, roughness: 0.8 }),
   );
   const barFill = new THREE.Mesh(
     new THREE.BoxGeometry(8.2, 0.24, 0.14),
@@ -262,7 +269,7 @@ function start() {
   scene.add(barGroup);
 
   /* ورق المربعات في الخلفية */
-  const grid = new THREE.GridHelper(60, 60, 0xd5dbe6, 0xe3e8f0);
+  const grid = new THREE.GridHelper(60, 60, C.grid1, C.grid2);
   grid.rotation.x = Math.PI / 2;
   grid.position.z = -6;
   scene.add(grid);
