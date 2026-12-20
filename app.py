@@ -205,7 +205,8 @@ def inject_language():
     theme = request.cookies.get("theme") if has_request_context() else None
     return {"lang": lang, "dir": LANGS[lang]["dir"], "other_lang": "en" if lang == "ar" else "ar",
             "js_strings": {text: _(text) for text in JS_STRINGS}, "theme": theme if theme in THEMES else "",
-            "push_key": push.site_public_key(), "is_admin": is_admin() if has_request_context() else False}
+            "push_key": push.site_public_key(), "is_admin": is_admin() if has_request_context() else False,
+            "ai_questions": helper.suggested_questions(guest=not assistant_member()) if has_request_context() else []}
 
 
 def clock_label(hhmm):
@@ -1549,38 +1550,43 @@ def resolve_links(links):
         elif kind == "focus":
             task_id = link[2] if len(link) > 2 else None
             result.append((label, url_for("focus", task=task_id) if task_id else url_for("focus")))
-        elif kind in ("tasks", "schedule", "subjects", "contact"):
-            result.append((label, url_for(kind)))
+        elif kind in LINK_PAGES:
+            result.append((label, url_for(LINK_PAGES[kind])))
     return result
 
 
+# روابط المساعد: النوع -> اسم الصفحة
+LINK_PAGES = {"tasks": "tasks", "schedule": "schedule", "subjects": "subjects", "contact": "contact",
+              "register": "register", "login": "login", "forgot": "forgot_password", "guide": "guide",
+              "groups": "groups", "badges": "badges", "account": "account"}
+
+
+def assistant_member():
+    """هل المساعد يقدر يشوف مهام اللي فاتح الصفحة؟ (مسجّل، ومأكد إيميله، وما عنده كلمة مرور مؤقتة)."""
+    return bool(g.get("user") and g.user["email_verified"] and not g.user["must_change"])
+
+
 def render_reply(question, data):
-    """جواب المساعد على سؤال واحد، جاهز للعرض (HTML)."""
-    result = helper.answer(question, data)
+    """جواب المساعد على سؤال واحد، جاهز للعرض (HTML). data = None للزائر (يجاوب عن الموقع بس)."""
+    result = helper.answer(question, data) if data is not None else helper.guest_answer(question)
     result["links"] = resolve_links(result["links"])
     return render_template("_assistant_reply.html", q=question, r=result)
 
 
 @app.get("/assistant")
-@login_required
 def assistant():
-    """صفحة المساعد: اقتراح الحين، وخطة اليوم، والملاحظات، والمحادثة."""
-    data = assistant_data()
-    question = request.args.get("q", "").strip()[:200]
-    return render_template(
-        "assistant.html", suggestion=helper.suggest_next(data["tasks"], data["now"]),
-        plan=helper.plan_day(data["tasks"], data["now"]), notes=helper.insights(data["tasks"], data["focus"], data["now"]),
-        today=data["now"].date(), questions=helper.suggested_questions(),
-        first_reply=render_reply(question, data) if question else "",
-    )
+    """المساعد صار دائرة عائمة في كل الصفحات، فالرابط القديم يفتح الرئيسية والمساعد مفتوح."""
+    return redirect(url_for("dashboard") + "#assistant")
 
 
 @app.get("/assistant/ask")
-@login_required
 def assistant_ask():
-    """يرد على سؤال من المحادثة (JavaScript). يرجع JSON فيه الرد كـ HTML."""
+    """يرد على سؤال من دائرة المساعد (JavaScript). يرجع JSON فيه الرد كـ HTML.
+
+    أي أحد يقدر يسأل عن الموقع. الأسئلة عن المهام تحتاج حساب (المساعد يقول له يسجل).
+    """
     question = request.args.get("q", "").strip()[:200]
-    return jsonify(ok=True, html=render_reply(question, assistant_data()))
+    return jsonify(ok=True, html=render_reply(question, assistant_data() if assistant_member() else None))
 
 
 @app.post("/assistant/plan")

@@ -1237,3 +1237,48 @@ input, select, textarea { background: var(--surface); color: var(--ink); }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .landing-page .mark { background: linear-gradient(transparent 58%, rgba(255, 212, 59, .38) 58%, rgba(255, 212, 59, .38) 90%, transparent 90%); }
 }
+
+/* ---------- دائرة المساعد الذكي (تحت يمين في كل الصفحات) ---------- */
+.ai-widget { position: fixed; right: max(20px, env(safe-area-inset-right, 0px)); bottom: max(20px, env(safe-area-inset-bottom, 0px));
+  z-index: 50; display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
+.ai-bubble { margin-left: auto; }   /* يبقى في الزاوية اليمنى حتى بالعربي (RTL) */
+.ai-bubble { position: relative; width: 60px; height: 60px; border-radius: 50%; border: 0; cursor: pointer; padding: 0;
+  background: linear-gradient(135deg, #12b886, #0b7d5c); color: #fff; box-shadow: 0 10px 28px rgba(12, 166, 120, .45);
+  display: grid; place-items: center; animation: ai-float 3.2s ease-in-out infinite; }
+.ai-bubble::before, .ai-bubble::after { content: ""; position: absolute; inset: 0; border-radius: 50%;
+  border: 2px solid rgba(18, 184, 134, .55); animation: ai-ring 2.4s ease-out infinite; pointer-events: none; }
+.ai-bubble::after { animation-delay: 1.2s; }
+.ai-bubble-icon { font-size: 1.6rem; line-height: 1; animation: ai-spin 6s linear infinite; }
+.ai-bubble:hover { transform: scale(1.06); }
+.ai-bubble:focus-visible { outline: 3px solid var(--mark); outline-offset: 3px; }
+.ai-widget.is-open .ai-bubble { animation: none; }
+.ai-widget.is-open .ai-bubble::before, .ai-widget.is-open .ai-bubble::after { animation: none; opacity: 0; }
+@keyframes ai-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes ai-ring { 0% { transform: scale(1); opacity: .9; } 100% { transform: scale(1.7); opacity: 0; } }
+@keyframes ai-spin { 0%, 80% { transform: rotate(0); } 90% { transform: rotate(18deg) scale(1.15); } 100% { transform: rotate(0); } }
+@media (prefers-reduced-motion: reduce) { .ai-bubble, .ai-bubble::before, .ai-bubble::after, .ai-bubble-icon { animation: none; } }
+
+.ai-panel { width: min(380px, calc(100vw - 40px)); height: min(560px, calc(100vh - 120px)); display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 20px; overflow: hidden;
+  box-shadow: 0 24px 60px rgba(14, 20, 32, .25); transform-origin: bottom right; animation: ai-pop .22s ease-out; }
+.ai-panel[hidden] { display: none; }
+@keyframes ai-pop { from { opacity: 0; transform: translateY(12px) scale(.96); } to { opacity: 1; transform: none; } }
+.ai-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px; background: linear-gradient(135deg, #12b886, #0b7d5c); color: #fff; }
+.ai-head h2 { font-size: 1rem; margin: 0; }
+.ai-head p { margin: 0; font-size: .82rem; opacity: .9; }
+.ai-head > div { flex: 1; min-width: 0; }
+.ai-avatar { width: 36px; height: 36px; border-radius: 50%; background: rgba(255, 255, 255, .2); display: grid; place-items: center; }
+.ai-close { background: rgba(255, 255, 255, .18); color: #fff; border: 0; width: 34px; height: 34px; border-radius: 50%; cursor: pointer; min-height: 0; }
+.ai-log { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; background: var(--paper); }
+.ai-log .msg { max-width: 88%; }
+.ai-chips { display: flex; gap: 6px; overflow-x: auto; padding: 8px 12px; border-top: 1px solid var(--line); scrollbar-width: none; }
+.ai-chips .chip { flex: none; cursor: pointer; font: inherit; font-size: .82rem; }
+.ai-form { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
+.ai-form input { flex: 1; min-width: 0; font-size: 16px; }
+.ai-form .btn { padding-inline: 14px; }
+@media (max-width: 600px) {
+  .ai-widget { right: max(14px, env(safe-area-inset-right, 0px)); bottom: max(14px, env(safe-area-inset-bottom, 0px)); }
+  .ai-panel { height: min(520px, calc(100svh - 110px)); }
+}
+@media print { .ai-widget { display: none; } }
+.ai-log .msg-user { align-self: flex-end; } .ai-log .msg-bot { align-self: flex-start; }

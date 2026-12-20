@@ -48,7 +48,7 @@
 </section>
 
 {% if suggestion %}
-  <a class="ai-tip" href="{{ url_for('assistant') }}">
+  <a class="ai-tip" href="#assistant" data-open-assistant>
     <span class="ai-tip-icon" aria-hidden="true">✨</span>
     <span><strong>{{ _('المساعد يقترح:') }}</strong> {{ _('ابدأ في «{title}».', title=suggestion.task.title) }} <span class="muted">{{ suggestion.reason }}</span></span>
   </a>

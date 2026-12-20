@@ -321,14 +321,42 @@ INTENTS = [  # الترتيب مهم: أول نية تطابق هي اللي ت�
     ("greeting", ["هلا", "السلام", "مرحبا", "اهلين", "hi", "hello", "hey"]),
 ]
 
-HELP_TOPICS = [  # (الموضوع، كلمات تدل عليه). المؤقت قبل الجدول لأن «موقت» فيها «وقت»
+# مواضيع الموقع اللي يقدر أي أحد يسأل عنها (حتى بدون حساب). (الموضوع، كلمات تدل عليه)
+# الترتيب مهم: الأدق أول. المؤقت قبل الجدول لأن «موقت» فيها «وقت»، ومجموعات الدراسة قبل التصنيفات.
+HELP_TOPICS = [
+    ("password", ["كلمه المرور", "كلمه السر", "باسورد", "نسيت", "password", "forgot"]),
+    ("free", ["مجاني", "بفلوس", "سعر", "فلوس", "free", "price", "cost"]),
+    ("groups", ["مجموعه دراسه", "مجموعات الدراسه", "مجموعات دراسه", "اخوياي", "اصحابي", "خوياي", "رمز الدعوه",
+                "study group", "friends", "invite"]),
+    ("badges", ["شاره", "شارات", "انجازات", "الانجازات", "سلسله", "badge", "achievement", "streak"]),
+    ("calendar", ["تقويم", "calendar", "ics"]),
+    ("notify", ["تنبيه", "تنبيهات", "اشعار", "تذكير", "notification", "remind", "push"]),
+    ("app", ["تطبيق", "ثبت", "اثبت", "تثبيت", "الشاشه الرئيسيه", "app", "install"]),
+    ("dark", ["داكن", "ليلي", "فاتح", "dark", "light mode", "theme"]),
+    ("privacy", ["خصوصيه", "بياناتي", "امان", "امن", "privacy", "my data", "safe", "secure"]),
+    ("contact", ["تواصل", "اراسلكم", "دعم فني", "contact", "support"]),
+    ("account", ["حساب", "اسجل", "تسجيل", "اشترك", "register", "sign up", "account", "log in", "login"]),
+    ("about", ["وش الموقع", "ايش الموقع", "وش هو", "ايش هو", "studyflow", "ستدي فلو", "عن الموقع", "وش فايده",
+               "what is", "about"]),
+    ("assistant", ["وش تقدر", "ايش تقدر", "مين انت", "من انت", "وش انت", "what can you", "who are you"]),
     ("focus", ["موقت", "تركيز", "بومودورو", "timer", "focus", "pomodoro"]),
     ("task", ["مهمه", "مهام", "task"]),
     ("category", ["تصنيف", "مجموعه", "categor", "group"]),
     ("schedule", ["جدول", "وقت", "schedul", "time"]),
     ("language", ["لغه", "انجليزي", "عربي", "languag", "english", "arabic"]),
-    ("password", ["كلمه المرور", "باسورد", "password"]),
 ]
+
+# أسئلة تحتاج مهام المستخدم نفسه (فلازم حساب)
+PERSONAL_INTENTS = ("next", "plan", "overdue", "today", "tomorrow", "week", "progress", "focus", "tips", "subject")
+
+
+def site_topic(question):
+    """موضوع الموقع اللي يسأل عنه السؤال (مثل "free" أو "groups")، أو None."""
+    text = normalize_text(question)
+    for topic, words in HELP_TOPICS:
+        if any(normalize_text(w) in text for w in words):
+            return topic
+    return None
 
 
 def has_word(text, keyword):
@@ -491,13 +519,86 @@ def answer(question, data):
                      [("tasks", _("كل المهام"))], today)
 
     if intent == "help":
-        return reply(*help_answer(extra))
+        return help_reply(extra)
+    topic = site_topic(question)                          # سؤال عن الموقع نفسه (مجاني؟ المجموعات؟...)
+    if topic:
+        return help_reply(topic)
 
     return reply(_("ما فهمت سؤالك 🤔 جرّب تسألني: وش أسوي الحين؟ وش عندي اليوم؟ رتب لي يومي، أو كيف أضيف مهمة؟"))
 
 
-def help_answer(topic):
-    """شرح استخدام الموقع حسب الموضوع. يرجع (النص، الروابط)."""
+def guest_answer(question):
+    """رد المساعد للزائر (بدون حساب): يجاوب عن الموقع، والأسئلة عن المهام تحتاج تسجيل دخول."""
+    intent, _extra = detect_intent(question)
+    if intent == "empty":
+        return reply(_("اسألني أي شي عن StudyFlow، أو اختر من الاقتراحات تحت."))
+    if intent == "thanks":
+        return reply(_("العفو! أنا هنا متى ما احتجتني. 💪"))
+    topic = site_topic(question)
+    if topic:
+        return help_reply(topic, guest=True)
+    if intent == "greeting":
+        return reply(_("هلا والله! أنا مساعد StudyFlow 👋 اسألني عن الموقع: وش يسوي، هل هو مجاني، وكيف تبدأ."),
+                     links=[("ask", _("وش هو StudyFlow؟")), ("ask", _("هل الموقع مجاني؟"))])
+    if intent in PERSONAL_INTENTS:
+        return reply(_("هذا السؤال يحتاج أشوف مهامك، فلازم يكون عندك حساب. سجّل دخولك أو أنشئ حساب مجاني، وبعدها اسألني وأجاوبك."),
+                     links=[("register", _("أنشئ حساب مجاني")), ("login", _("تسجيل الدخول"))])
+    if intent == "help":
+        return help_reply(None, guest=True)
+    return reply(_("ما فهمت سؤالك 🤔 جرّب تسألني: وش هو StudyFlow؟ هل هو مجاني؟ كيف أسجل؟ وش هي مجموعات الدراسة؟"))
+
+
+def help_reply(topic, guest=False):
+    """رد جاهز من شرح الموقع (help_answer) مع روابطه."""
+    text, links = help_answer(topic, guest)
+    return reply(text, links=links)
+
+
+def help_answer(topic, guest=False):
+    """شرح استخدام الموقع حسب الموضوع. يرجع (النص، الروابط). guest=True للزائر بدون حساب."""
+    start = [("register", _("أنشئ حساب مجاني"))] if guest else []
+    if topic == "about":
+        return (_("StudyFlow موقع ينظم مهامك ودراستك: تحط مهامك في تصنيفات، وتشوف أسبوعك بالساعة، وتركز بمؤقت، وأنا أقترح عليك وش تبدأ فيه. وفيه مجموعات دراسة مع أخوياك."),
+                start + [("guide", _("دليل الاستخدام"))])
+    if topic == "free":
+        return (_("إيه، StudyFlow مجاني بالكامل، وما فيه إعلانات. تحتاج بس حساب بإيميلك."), start)
+    if topic == "account":
+        if not guest:
+            return (_("أنت مسجّل دخولك 👍 تقدر تغيّر كلمة المرور أو الإيميل أو تحذف حسابك من صفحة «حسابي»."),
+                    [("account", _("حسابي"))])
+        return (_("اضغط «أنشئ حساب»، واكتب اسم مستخدم وإيميلك وكلمة مرور. بيوصلك رمز من 6 أرقام على الإيميل، تكتبه وتبدأ على طول."),
+                [("register", _("أنشئ حساب مجاني")), ("login", _("تسجيل الدخول"))])
+    if topic == "groups":
+        return (_("مجموعات الدراسة: تنشئ مجموعة وتعطي أخوياك رمز الدعوة. فيها مهام مشتركة، وترتيب أسبوعي حسب الإنجاز. مهامك الخاصة ما يشوفها أحد."),
+                start or [("groups", _("افتح المجموعات"))])
+    if topic == "badges":
+        return (_("كل ما تنجز مهام وتركز، تفتح شارات مثل «أسبوع نار 🔥» و«صاحي بدري 🌅». ولوحة التحكم تعرض كم يوم متتالي أنجزت فيه."),
+                start or [("badges", _("افتح الإنجازات"))])
+    if topic == "calendar":
+        return (_("من صفحة الجدول تقدر تضيف مهامك لتقويم آيفون أو Google، مع تنبيه قبل كل مهمة. والتقويم يتحدث لحاله كل ساعة."),
+                start or [("schedule", _("افتح الجدول"))])
+    if topic == "notify":
+        return (_("يجيك تذكير قبل المهمة بربع ساعة على الإيميل، وعلى جوالك لو فعّلت التنبيهات من «حسابي». وفيه ملخص الصبح الساعة 7، وتقرير كل جمعة."),
+                start or [("account", _("حسابي"))])
+    if topic == "app":
+        return (_("تقدر تثبّت StudyFlow على جوالك زي التطبيق: على أندرويد اضغط «ثبّت التطبيق» في القائمة، وعلى الآيفون اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية»."),
+                start)
+    if topic == "dark":
+        return (_("اضغط زر 🌙 فوق (أو «الوضع الداكن» في القائمة) عشان تبدّل بين الداكن والفاتح. والموقع يتذكر اختيارك."), [])
+    if topic == "privacy":
+        return (_("كلمة المرور محفوظة مشفّرة وما أحد يقدر يقراها، ومهامك ما يشوفها غيرك. ما نطلب اسمك الحقيقي، وتقدر تحذف حسابك وكل بياناتك من «حسابي»."),
+                start)
+    if topic == "contact":
+        return (_("تقدر تراسلنا من صفحة «تواصل معنا»، ونرد عليك على إيميلك."), [("contact", _("تواصل معنا"))])
+    if topic == "assistant":
+        if guest:
+            return (_("أنا مساعد StudyFlow 🤖 أجاوب عن أي شي يخص الموقع. ولو سويت حساب، أقدر أقترح عليك وش تسوي الحين، وأرتب يومك، وأقول لك وش عندك."),
+                    [("ask", _("وش هو StudyFlow؟")), ("register", _("أنشئ حساب مجاني"))])
+        topic = None
+    if guest and topic in ("task", "category", "schedule", "focus"):
+        what = {"task": _("المهام"), "category": _("التصنيفات"), "schedule": _("الجدول"), "focus": _("مؤقت التركيز")}[topic]
+        return (_("{what} من أساسيات StudyFlow. سوّ حساب مجاني، وبعدها أشرح لك خطوة بخطوة وأساعدك.", what=what),
+                [("register", _("أنشئ حساب مجاني")), ("guide", _("دليل الاستخدام"))])
     if topic == "task":
         return (_("من صفحة المهام اضغط «مهمة جديدة»، واكتب العنوان واختر التصنيف. تقدر تحط تاريخ ووقت ومدة عشان تطلع في الجدول."),
                 [("tasks", _("افتح المهام"))])
@@ -513,17 +614,21 @@ def help_answer(topic):
     if topic == "language":
         return (_("اضغط زر 🌐 في القائمة عشان تبدّل بين العربي والإنجليزي."), [])
     if topic == "password":
-        return (_("حاليًا ما فيه استرجاع تلقائي لكلمة المرور. راسلنا من «تواصل معنا» باسم المستخدم."),
-                [("contact", _("تواصل معنا"))])
+        return (_("في صفحة تسجيل الدخول اضغط «نسيت كلمة المرور؟» واكتب اسمك أو إيميلك، ويوصلك رابط تغيّر منه كلمة المرور."),
+                [("forgot", _("نسيت كلمة المرور"))])
+    if guest:
+        return (_("أجاوب عن أي شي يخص StudyFlow: وش يسوي، هل هو مجاني، كيف تسجل، المجموعات، الشارات، التقويم، والتنبيهات."),
+                [("ask", _("وش هو StudyFlow؟")), ("ask", _("هل الموقع مجاني؟"))])
     return (_("أقدر أقترح عليك وش تسوي الحين، وأرتب يومك، وأقول لك وش عندك اليوم أو بكرة أو المتأخر، وكم أنجزت، وأعطيك نصائح. وأشرح لك كيف تستخدم الموقع."),
             [("ask", _("وش أسوي الحين؟")), ("ask", _("رتب لي يومي"))])
 
 
 SUGGESTED_QUESTIONS = ["وش أسوي الحين؟", "وش عندي اليوم؟", "رتب لي يومي", "وش المتأخر؟",
                        "كم باقي لي؟", "عطني نصايح", "كيف أضيف مهمة؟"]
+GUEST_QUESTIONS = ["وش هو StudyFlow؟", "هل الموقع مجاني؟", "كيف أسجل؟", "وش هي مجموعات الدراسة؟", "كيف أثبت التطبيق؟"]
 
 
-def suggested_questions():
-    """أسئلة جاهزة تظهر كأزرار، بلغة الصفحة."""
-    return [_(q) for q in SUGGESTED_QUESTIONS]
+def suggested_questions(guest=False):
+    """أسئلة جاهزة تظهر كأزرار، بلغة الصفحة. للزائر أسئلة عن الموقع."""
+    return [_(q) for q in (GUEST_QUESTIONS if guest else SUGGESTED_QUESTIONS)]
 

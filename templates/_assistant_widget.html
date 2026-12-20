@@ -1,0 +1,26 @@
+{# المساعد الذكي: دائرة عائمة تحت يمين، أي أحد يضغطها ويسأل عن الموقع #}
+<div class="ai-widget" id="ai-widget">
+  <section class="ai-panel" id="ai-panel" role="dialog" aria-labelledby="ai-title" hidden>
+    <header class="ai-head">
+      <span class="ai-avatar" aria-hidden="true">✨</span>
+      <div>
+        <h2 id="ai-title">{{ _('المساعد الذكي') }}</h2>
+        <p>{{ _('اسألني عن مهامك') if g.user else _('اسألني أي شي عن StudyFlow') }}</p>
+      </div>
+      <button class="ai-close" type="button" id="ai-close" aria-label="{{ _('إغلاق') }}">✕</button>
+    </header>
+    <div class="ai-log chat-log" id="ai-log" aria-live="polite">
+      <div class="msg msg-bot"><p>{{ _('هلا! 👋 أنا مساعد StudyFlow. وش تبي تعرف؟') }}</p></div>
+    </div>
+    <div class="ai-chips">
+      {% for q in ai_questions %}<button class="chip" type="button" data-ask="{{ q }}">{{ q }}</button>{% endfor %}
+    </div>
+    <form class="ai-form" id="ai-form" data-ask-url="{{ url_for('assistant_ask') }}">
+      <input id="ai-q" type="text" maxlength="200" autocomplete="off" placeholder="{{ _('اكتب سؤالك…') }}" aria-label="{{ _('اكتب سؤالك…') }}">
+      <button class="btn btn-primary" type="submit" aria-label="{{ _('إرسال') }}">➤</button>
+    </form>
+  </section>
+  <button class="ai-bubble" type="button" id="ai-bubble" aria-expanded="false" aria-controls="ai-panel" aria-label="{{ _('المساعد الذكي') }}">
+    <span class="ai-bubble-icon" aria-hidden="true">✨</span>
+  </button>
+</div>

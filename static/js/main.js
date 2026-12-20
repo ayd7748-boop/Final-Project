@@ -469,17 +469,31 @@ function initFocusTimer() {
 /* ---------- 11) محادثة المساعد الذكي ---------- */
 // بدون JavaScript: النموذج يفتح الصفحة من جديد مع الجواب. مع JavaScript: الجواب ينضاف بدون تحديث.
 function initAssistantChat() {
-  const form = $('#chat-form');
-  const log = $('#chat-log');
-  if (!form || !log) return;
-  const input = $('#chat-q', form);
+  /* دائرة المساعد العائمة: تفتح نافذة محادثة صغيرة في أي صفحة */
+  const widget = $('#ai-widget');
+  if (!widget) return;
+  const bubble = $('#ai-bubble', widget);
+  const panel = $('#ai-panel', widget);
+  const log = $('#ai-log', widget);
+  const form = $('#ai-form', widget);
+  const input = $('#ai-q', widget);
+
+  function setOpen(open) {
+    panel.hidden = !open;
+    bubble.setAttribute('aria-expanded', String(open));
+    widget.classList.toggle('is-open', open);
+    if (open) { log.scrollTop = log.scrollHeight; setTimeout(() => input.focus(), 50); }
+  }
 
   async function ask(question) {
     question = question.trim();
     if (!question) return;
+    setOpen(true);
+    const mine = Object.assign(document.createElement('div'), { className: 'msg msg-user' });
+    mine.append(Object.assign(document.createElement('p'), { textContent: question }));
     const typing = Object.assign(document.createElement('div'), { className: 'msg msg-bot is-typing' });
-    typing.innerHTML = `<p>${t('المساعد يكتب…')}</p>`;
-    log.append(typing);
+    typing.append(Object.assign(document.createElement('p'), { textContent: t('المساعد يكتب…') }));
+    log.append(mine, typing);
     log.scrollTop = log.scrollHeight;
     try {
       const response = await fetch(`${form.dataset.askUrl}?q=${encodeURIComponent(question)}`, {
@@ -488,7 +502,11 @@ function initAssistantChat() {
       if (!response.ok) throw new Error('bad status');
       const data = await response.json();
       typing.remove();
-      log.insertAdjacentHTML('beforeend', data.html); // HTML جاهز من القالب (والنصوص فيه محمية من Flask)
+      // الرد HTML جاهز من القالب (والنصوص فيه محمية من Flask). نشيل سؤال المستخدم المكرر منه.
+      const box = document.createElement('div');
+      box.innerHTML = data.html;
+      box.querySelectorAll('.msg-user').forEach((el) => el.remove());
+      log.append(...box.childNodes);
     } catch (err) {
       typing.querySelector('p').textContent = t('ما قدرت أرد الحين. حاول مرة ثانية.');
       typing.classList.remove('is-typing');
@@ -496,20 +514,24 @@ function initAssistantChat() {
     log.scrollTop = log.scrollHeight;
   }
 
+  bubble.addEventListener('click', () => setOpen(panel.hidden));
+  $('#ai-close', widget).addEventListener('click', () => { setOpen(false); bubble.focus(); });
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !panel.hidden) setOpen(false); });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     ask(input.value);
     input.value = '';
-    input.focus();
   });
-  // الأسئلة الجاهزة، وأي رابط «اسأل» داخل ردود المساعد
+  // الأسئلة الجاهزة، وروابط «اسأل» داخل الردود، وأي زر فيه data-open-assistant
   document.addEventListener('click', (event) => {
-    const chip = event.target.closest('[data-ask], .chat-log a[href*="/assistant?q="]');
+    const opener = event.target.closest('[data-open-assistant]');
+    if (opener) { event.preventDefault(); setOpen(true); return; }
+    const chip = event.target.closest('#ai-widget [data-ask], #ai-log a[href*="/assistant?q="]');
     if (!chip) return;
     event.preventDefault();
-    ask(chip.dataset.ask || new URL(chip.href).searchParams.get('q') || '');
+    ask(chip.dataset.ask || new URL(chip.href, location.href).searchParams.get('q') || '');
   });
-  log.scrollTop = log.scrollHeight;
+  if (location.hash === '#assistant') setOpen(true);
 }
 
 /* ---------- 12) تنبيهات المهام قبل موعدها ---------- */

@@ -130,7 +130,7 @@ def test_i18n():
     keys = {m.group(2) for f in files for m in pattern.finditer(open(f, encoding="utf-8").read())}
     keys |= {label for label, _kind in studyflow.ACTIONS.values()} | set(studyflow.MY_ACTIONS.values())
     keys |= set(studyflow.SORTS.values()) | set(studyflow.JS_STRINGS) | {studyflow.DEFAULT_GROUP}
-    keys |= set(assistant.SUGGESTED_QUESTIONS)
+    keys |= set(assistant.SUGGESTED_QUESTIONS) | set(assistant.GUEST_QUESTIONS)
     keys |= {badge[part] for badge in studyflow.BADGES for part in ("name", "desc")}
     keys |= {item for member in studyflow.TEAM for item in member["items"]}
     missing = sorted(k for k in keys if k not in EN)
@@ -335,8 +335,27 @@ def test_assistant():
     assert "ما عندك مهام باقية" in assistant.answer("وش أسوي الحين", empty)["text"]
     assert assistant.task_line(soon, today) == "رياضيات · اليوم · 3:00 م"
     assert assistant.tasks_on(tasks, today) == [soon]
-    assert assistant.help_answer("password")[1][0][0] == "contact" and assistant.help_answer(None)[1]
+    assert assistant.help_answer("password")[1][0][0] == "forgot" and assistant.help_answer(None)[1]
     assert len(assistant.suggested_questions()) == len(assistant.SUGGESTED_QUESTIONS)
+    assert len(assistant.suggested_questions(guest=True)) == len(assistant.GUEST_QUESTIONS)
+    # روابط الشرح توصل للرد (كانت تضيع قبل)
+    assert assistant.answer("كيف أضيف مهمة", data)["links"][0][0] == "tasks"
+    assert assistant.answer("هل الموقع مجاني؟", data)["links"] == []                 # المسجّل ما نقول له سجّل
+    # مواضيع الموقع: أي أحد يسأل عنها
+    assert assistant.site_topic("هل الموقع مجاني؟") == "free"
+    assert assistant.site_topic("وش هي مجموعات الدراسة") == "groups"           # مو التصنيفات
+    assert assistant.site_topic("كيف أضيف تصنيف") == "category"
+    assert assistant.site_topic("نسيت كلمة المرور") == "password"
+    assert assistant.site_topic("asdf") is None and assistant.site_topic("") is None
+    # الزائر بدون حساب
+    g1 = assistant.guest_answer("وش هو StudyFlow؟")
+    assert "StudyFlow" in g1["text"] and g1["links"][0][0] == "register"
+    g2 = assistant.guest_answer("وش عندي اليوم")                                # يحتاج مهامه -> سجّل
+    assert "حساب" in g2["text"] and [l[0] for l in g2["links"]] == ["register", "login"]
+    assert "مؤقت التركيز" in assistant.guest_answer("مؤقت التركيز")["text"]     # يشرح بدون ما يطلب بيانات
+    assert assistant.guest_answer("هلا")["links"][0][0] == "ask"
+    assert "ما فهمت" in assistant.guest_answer("asdf")["text"]
+    assert "اسألني" in assistant.guest_answer("  ")["text"]
     assert assistant.reply("x") == {"text": "x", "tasks": [], "links": [], "notes": [], "plan": None}
 
 
@@ -570,12 +589,21 @@ def test_full_flow():
     assert "أنهيت جلسة تركيز" in c.get("/history").get_data(as_text=True)
 
     # المساعد الذكي
-    page = c.get("/assistant").get_data(as_text=True)
-    assert "المساعد الذكي" in page and "مذاكرة" in page                     # يقترح أو يخطط بمهام المستخدم
+    r = c.get("/assistant")                                                   # الصفحة القديمة: تفتح الدائرة
+    assert r.status_code == 302 and r.headers["Location"].endswith("/#assistant")
+    page = c.get("/tasks").get_data(as_text=True)
+    assert 'id="ai-bubble"' in page and "وش أسوي الحين؟" in page             # الدائرة في كل الصفحات بأسئلة المستخدم
+    mine = c.get("/assistant/ask?q=وش أسوي الحين؟").get_json()["html"]
+    assert "أقترح تبدأ في" in mine and "/register" not in mine               # المسجّل: اقتراح من مهامه
     r = c.get("/assistant/ask?q=" + "وش عندي اليوم", headers={"X-Requested-With": "fetch"})
     assert r.status_code == 200 and r.get_json()["ok"] and "msg-bot" in r.get_json()["html"]
     assert "&lt;script&gt;" in c.get("/assistant/ask?q=<script>").get_json()["html"]   # السؤال محمي من HTML
-    assert "وش أسوي الحين؟" in c.get("/assistant?q=وش أسوي الحين؟").get_data(as_text=True)
+    guest = studyflow.app.test_client()                                       # زائر: يسأل عن الموقع بدون حساب
+    landing = guest.get("/").get_data(as_text=True)
+    assert 'id="ai-bubble"' in landing and "هل الموقع مجاني؟" in landing
+    assert "مجاني" in guest.get("/assistant/ask?q=هل الموقع مجاني؟").get_json()["html"]
+    secret = guest.get("/assistant/ask?q=وش عندي اليوم").get_json()["html"]
+    assert "مذاكرة" not in secret and "/register" in secret                   # ما يشوف مهام أحد
     assert "المساعد يقترح" in c.get("/").get_data(as_text=True)
     post(c, "/tasks/add", title="مراجعة سريعة", subject="الرياضيات", due_date=studyflow.local_today().isoformat(), priority="high")
     quick = store.all("tasks", user_id=user["id"], title="مراجعة سريعة")[0]
@@ -600,7 +628,7 @@ def test_full_flow():
 
     # كل الصفحات تشتغل بالإنجليزي وبدون نص عربي من الواجهة
     c.get("/lang/en")
-    for url in ("/", "/subjects", "/tasks", "/schedule", "/focus", "/assistant", "/history", "/guide", "/contact", "/developers"):
+    for url in ("/", "/subjects", "/tasks", "/schedule", "/focus", "/history", "/guide", "/contact", "/developers"):
         r = c.get(url)
         assert r.status_code == 200, url
         assert 'dir="ltr"' in r.get_data(as_text=True)
