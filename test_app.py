@@ -31,7 +31,8 @@ import push  # noqa: E402
 from storage import CSVStore, to_type  # noqa: E402
 from translations_en import EN  # noqa: E402
 
-
+# هذا الاختبار يتأكد من فحص اسم المستخدم وكلمة المرور
+# يجرب حالة عادية (ayed_99)، وحالة حدّية (3 أحرف بالضبط)، ومدخل خاطئ (فيه مسافات أو فاضي)
 def test_validators():
     # validate_username
     assert studyflow.validate_username("ayed_99") is None          # عادي
