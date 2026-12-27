@@ -2106,8 +2106,8 @@ def guide():
 
 
 TEAM = [
-    {"slug": "rawaf", "name": "رواف عسيري", "name_en": "Rawaf Asiri", "role": "Project Leader & Python Developer",
-     "items": ["قيادة الفريق وتوزيع المهام", "برمجة الوظائف الأساسية بـ Python", "الإشراف على جودة المشروع", "تجهيز العرض النهائي"]},
+    {"slug": "rawaf", "name": "رواف عسيري", "name_en": "Rawaf Asiri", "role": "Python Developer",
+     "items": ["تنظيم المهام بين الفريق", "برمجة الوظائف الأساسية بـ Python", "الإشراف على جودة المشروع", "تجهيز العرض النهائي"]},
     {"slug": "mohammed", "name": "محمد الشهراني", "name_en": "Mohammed Alshahrani", "role": "Frontend Developer",
      "items": ["تصميم واجهة الموقع", "بناء لوحة التحكم وصفحات التصنيفات والمهام", "HTML وCSS وJavaScript", "تحسين تجربة المستخدم"]},
     {"slug": "ayed", "name": "عائض القحطاني", "name_en": "Ayed Alqahtani", "role": "Backend & Data Developer",

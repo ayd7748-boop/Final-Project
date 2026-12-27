@@ -1030,11 +1030,11 @@ def test_more_features():
 
     # مجموعات الدراسة
     a, b, outsider = client_with_csrf(), client_with_csrf(), client_with_csrf()
-    signup(a, "leader1")
+    signup(a, "owner1")
     signup(b, "member1")
     signup(outsider, "outsider1")
     assert "مجموعاتي" in a.get("/groups").get_data(as_text=True)
-    assert post(a, "/groups/new", name="   ").status_code == 302 and store.all("groups", owner_id=store.all("users", username="leader1")[0]["id"]) == []
+    assert post(a, "/groups/new", name="   ").status_code == 302 and store.all("groups", owner_id=store.all("users", username="owner1")[0]["id"]) == []
     r = post(a, "/groups/new", name="  شلة   الفيزياء ")
     group = store.all("groups", name="شلة الفيزياء")[0]                      # المسافات انشالت
     assert r.headers["Location"].endswith(f"/groups/{group['id']}")
@@ -1049,13 +1049,13 @@ def test_more_features():
     items = store.all("group_tasks", group_id=group["id"])
     assert len(items) == 1
     post(a, f"/groups/{group['id']}/tasks/{items[0]['id']}/toggle")
-    assert store.get("group_tasks", items[0]["id"])["done_by"] == "leader1"
+    assert store.get("group_tasks", items[0]["id"])["done_by"] == "owner1"
     page = b.get(f"/groups/{group['id']}").get_data(as_text=True)
-    assert "حل التمارين" in page and "leader1" in page and "member1" in page
+    assert "حل التمارين" in page and "owner1" in page and "member1" in page
     assert post(outsider, f"/groups/{group['id']}/tasks", title="x").status_code == 404
-    post(a, f"/groups/{group['id']}/tasks", title="مهمة القائد")
-    leader_task = store.all("group_tasks", title="مهمة القائد")[0]
-    assert post(b, f"/groups/{group['id']}/tasks/{leader_task['id']}/delete").status_code == 403   # مو حقه
+    post(a, f"/groups/{group['id']}/tasks", title="مهمة المالك")
+    owner_task = store.all("group_tasks", title="مهمة المالك")[0]
+    assert post(b, f"/groups/{group['id']}/tasks/{owner_task['id']}/delete").status_code == 403   # مو حقه
     assert post(b, f"/groups/{group['id']}/code").status_code == 403
     old_code = group["code"]
     post(a, f"/groups/{group['id']}/code")
@@ -1074,7 +1074,7 @@ def test_more_features():
         from flask import g
         g.user = member
         board = studyflow.group_board(store.get("groups", group["id"]), studyflow.local_today())
-        assert [row["name"] for row in board] == ["member1", "leader1"] and board[0]["me"] and board[1]["owner"]
+        assert [row["name"] for row in board] == ["member1", "owner1"] and board[0]["me"] and board[1]["owner"]
     assert "خاص" not in a.get(f"/groups/{group['id']}").get_data(as_text=True)   # مهامه الخاصة ما تبان
     post(b, f"/groups/{group['id']}/leave")
     assert len(store.all("members", group_id=group["id"])) == 1
@@ -1108,7 +1108,7 @@ def test_more_features():
     assert boss.get("/admin").status_code == 404                              # قبل: مستخدم عادي
     store.update("users", boss_user["id"], is_admin=True)
     assert boss.get("/admin").status_code == 200 and "لوحة المشرف" in boss.get("/").get_data(as_text=True)
-    victim = store.all("users", username="leader1")[0]
+    victim = store.all("users", username="owner1")[0]
     post(boss, f"/admin/users/{victim['id']}/disable")
     assert store.get("users", victim["id"])["disabled"]
     post(boss, f"/admin/users/{victim['id']}/enable")

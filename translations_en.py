@@ -326,7 +326,7 @@ EN = {
     "تجربة سيناريوهات المستخدم": "Trying out user scenarios",
     "صورة {name}": "Photo of {name}",
     "التقنيات المستخدمة": "Technologies used",
-    "قيادة الفريق وتوزيع المهام": "Leading the team and assigning tasks",
+    "تنظيم المهام بين الفريق": "Organizing tasks across the team",
     "برمجة الوظائف الأساسية بـ Python": "Writing the core features in Python",
     "الإشراف على جودة المشروع": "Overseeing project quality",
     "تجهيز العرض النهائي": "Preparing the final presentation",
