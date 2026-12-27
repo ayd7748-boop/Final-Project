@@ -318,8 +318,12 @@ EN = {
     "إيه، التصميم يتأقلم مع الجوال، والقائمة تطلع من زر ☰ فوق.": "Yes. The design adapts to phones, and the menu opens from the ☰ button at the top.",
 
     # ---------- المطورون ----------
-    "StudyFlow Team: ثلاثة أعضاء، هدفنا تطبيق ويب متكامل مبني بـ Python.":
-        "StudyFlow Team: three members building a complete web app with Python.",
+    "StudyFlow Team: أربعة أعضاء، هدفنا تطبيق ويب متكامل مبني بـ Python.":
+        "StudyFlow Team: four members building a complete web app with Python.",
+    "تجربة الموقع على الجوال والكمبيوتر": "Testing the site on phone and computer",
+    "البحث عن الأخطاء وتسجيلها": "Finding and logging bugs",
+    "تشغيل الاختبارات ومراجعتها": "Running and reviewing the tests",
+    "تجربة سيناريوهات المستخدم": "Trying out user scenarios",
     "صورة {name}": "Photo of {name}",
     "التقنيات المستخدمة": "Technologies used",
     "قيادة الفريق وتوزيع المهام": "Leading the team and assigning tasks",
