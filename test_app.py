@@ -209,7 +209,8 @@ def test_helpers():
     assert matches({"a": 1}, {}) and not matches({}, {"a": 1})
     # team_photo: صورة موجودة، وعضو بدون صورة، واسم فاضي
     assert studyflow.team_photo("mohammed") == "img/team/mohammed.jpg"
-    assert studyflow.team_photo("rawaf") is None and studyflow.team_photo("") is None
+    assert studyflow.team_photo("rawaf") == "img/team/rawaf.jpg"
+    assert studyflow.team_photo("nobody") is None and studyflow.team_photo("") is None
 
     with studyflow.app.test_request_context("/x?next=/tasks", headers={"X-Requested-With": "fetch"}):
         assert studyflow.is_ajax()
